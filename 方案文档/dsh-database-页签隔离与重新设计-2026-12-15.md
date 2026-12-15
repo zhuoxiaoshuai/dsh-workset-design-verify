@@ -33,7 +33,7 @@
 | D2 | **状态按"会话 + 连接"分桶，没有页签维度**。同会话两个页签共用一份可写布局，后写赢 | [conversation-workbench-store.ts](file:///workspace/dsh-database-8oppt5h2/src/host/conversation-workbench-store.ts#L48-L51)、[workspace-bindings.tsx](file:///workspace/dsh-database-8oppt5h2/src/client/sql/workspace-bindings.tsx#L92-L119) | G1 G2 |
 | D3 | **全局单值指针**。`lastActiveId` 只有一个，任一页签切连接都改它，并 bump 全局 revision，诱发所有页签重新拉取 | [connection-service.ts](file:///workspace/dsh-database-8oppt5h2/src/host/connection-service.ts#L268-L275)、[connection-api.ts](file:///workspace/dsh-database-8oppt5h2/src/host/connection-api.ts#L185-L188) | G1 |
 | D4 | **连接偏好写成全局行**。`visibleSchemas` 落在保存连接上，一个页签的过滤影响所有会话 | [connection-service.ts](file:///workspace/dsh-database-8oppt5h2/src/host/connection-service.ts#L276-L293) | G1 |
-| D5 | **关闭语义缺失**。关闭页签只是卸载视图；卸载回调反而把状态写回（复活）；会话删除路径不接线归档 | [workspace-bindings.tsx](file:///workspace/dsh-database-8oppt5h2/src/client/sql/workspace-bindings.tsx#L120-L130)、[conversation-workbench-store.ts](file:///workspace/dsh-database-8oppt5h2/src/host/conversation-workbench-store.ts#L112-L121)（`archive()` 零调用点）、[register.ts](file:///workspace/dsh-database-8oppt5h2/src/host/register.ts#L61) | G2 |
+| D5 | **关闭语义缺失**。关闭页签只是卸载视图；卸载回调反而把状态写回（复活）；会话删除路径不清理布局与执行记录 | [workspace-bindings.tsx](file:///workspace/dsh-database-8oppt5h2/src/client/sql/workspace-bindings.tsx#L120-L130)、[conversation-workbench-store.ts](file:///workspace/dsh-database-8oppt5h2/src/host/conversation-workbench-store.ts#L112-L121)（`archive()` 零调用点，且语义只是移入归档而非删除）、[register.ts](file:///workspace/dsh-database-8oppt5h2/src/host/register.ts#L61) | G2 |
 | D6 | **"当前"按位置推导**。内层页签关闭后激活最后一个而非相邻；连接删除用下标兜底 | [workspace-navigation.ts](file:///workspace/dsh-database-8oppt5h2/src/client/workspace/source/workspace-navigation.ts#L22-L31)、[database-workspace.tsx](file:///workspace/dsh-database-8oppt5h2/src/client/workspace/shell/database-workspace.tsx#L210-L224) | G1 |
 | D7 | **uid 解析只有一条腿**。`sessions.current` 在 0.2.x 快照不存在，是死支；`uiSession` 未注入使第二来源失效 | [index.tsx](file:///workspace/dsh-database-8oppt5h2/src/client/index.tsx#L48-L54)、[current-resolver.ts](file:///workspace/dsh-database-8oppt5h2/src/client/current-resolver.ts#L17) | G3 G4 |
 | D8 | **没有错误边界**。`workspaceSources.get()` 对未知 source 直接 throw，面板级无 boundary → 整块白 | [workspace-registry.ts](file:///workspace/dsh-database-8oppt5h2/src/client/workspace/parts/workspace-registry.ts#L22-L26)、[workbench-shell.tsx](file:///workspace/dsh-database-8oppt5h2/src/client/workspace/shell/workbench-shell.tsx#L214-L218) | G3 |
@@ -53,7 +53,7 @@
 |---|---|---|---|---|---|---|
 | L1 连接 | `conn:<id>` + `generation` | 定义、能力、实时健康、可见库偏好 | 跨会话、跨页签 | Host，仅显式命令 | 全部页签 | `database-workspace.json`（定义）+ `visibleSchemas` |
 | L2 会话 | `conv:<conversationId>` | 执行记录、AI 协作文档、AI 默认连接指针、知识范围 | 会话创建 → 会话删除 | Host + AI 工具 | 本会话全部页签 | `executions/*`、`conversation-workbenches/<hash>.json` 的 `conversation` 段 |
-| L3 页签 | `pane:<conversationId>::<paneId>` | 激活连接、schema、内层 queryTabs、activeTabId、页签私有草稿、视图偏好 | 页签创建 → 归档 | 仅本页签 | 仅本页签 | 同文件 `panes[paneId]` |
+| L3 页签 | `pane:<conversationId>::<paneId>` | 激活连接、schema、内层 queryTabs、activeTabId、页签私有草稿、视图偏好 | 页签创建 → 关闭（记录保留）→ 会话删除时物理删除 | 仅本页签 | 仅本页签 | 同文件 `panes[paneId]` |
 | L4 组件瞬态 | 组件实例 | 搜索词、侧栏宽度、展开集合、菜单、busy、对话框 | 挂载 → 卸载 | 组件 | 仅本页签 | 不持久化 |
 
 三条不变量：
@@ -119,7 +119,7 @@ S2 的代价是"重载后可能认领到同会话另一个页签的布局"，因
 | 关闭当前外层页签（非末尾） | 宿主 | 卸载前 CAS flush 脏草稿 → 标 `closedAt` → 停止订阅 | 不变 | 不变（不断开） | 只写本页签 |
 | 关闭最后一个外层页签 | 宿主 | 同上；面板消失 | 不变 | 不变 | 同上 |
 | 关闭内层查询页签 | 插件 | 从 `queryTabs` 移除；激活右邻→左邻→`fallback`；不再进隐式草稿栈 | 不变 | 不变 | 本页签 CAS 写 |
-| 会话删除 | 宿主事件 | 全部记录移入归档 | 执行记录 cancel、AI 文档归档 | **不变**（明确写死） | `archive(conversationId)` 接线 |
+| 会话删除 | 宿主事件 | 全部页签记录物理删除，内存缓存同步移除 | 会话级执行记录删除（不留档），AI 文档一并删除 | **不变**（明确写死） | `purge(conversationId)` 接线：删布局文件与其备份 |
 | 连接断开 | Host 命令 | 该连接 `live=false`，布局保留；in-flight 变 `unknown` 不重试 | 不变 | 实时会话销毁 | 广播 `CONNECTION_CHANGED` |
 | 连接编辑换代 | Host 命令 | 重置执行身份、清 in-flight 结果、保留草稿 | 不变 | 新 `generation` | 广播 + 页签清结果 |
 | 宿主重载 | 插件 | 按 `paneId` 恢复；失败走 S2 认领；再失败新建 | 不变 | 宿主进程内连接已丢失 → `live=false`，等待重连 | 读 v3 |
@@ -131,7 +131,7 @@ S2 的代价是"重载后可能认领到同会话另一个页签的布局"，因
 
 **R2 关闭必须幂等且不回写。** 卸载回调只允许在**脏**时写，且必须带 `revision` CAS；CAS 失败就丢弃本地改动并记录一条诊断，不允许无条件覆盖。现状的 unmount flush 是 D5 的直接来源，必须改掉。
 
-**R3 会话删除必须归档。** `api-session/removed` 的现有接线只做 `releaseOwner`（终止连接尝试 + 取消执行），要补 `archive()`；`Entry.session` 要么接入归属校验，要么删掉，不能继续做死字段。
+**R3 会话删除必须清理，且不留档。** `api-session/removed` 的现有接线只做 `releaseOwner`（终止连接尝试 + 取消执行），要补 `purge(conversationId)`：删除该会话的 v3 布局文件及同目录的 `.v2.bak` / `.corrupt.bak`，移除内存缓存条目，并删除该会话的执行记录（含已落盘的结果文件）。不创建归档目录、不保留可恢复副本——删除即不可回退，因此该语义必须写进用户文档，并在任何可能触发删除的入口做明确提示。`Entry.session` 要么接入归属校验，要么删掉，不能继续做死字段。
 
 **R4 连接不随会话销毁。** 连接是 workspace 资源，只有"断开共享连接"与"删除连接"两个显式命令能改变它。这条要在用户文档与 UI 文案里写死，否则"关掉页签会话还在"永远会被当成 bug。
 
@@ -252,9 +252,22 @@ S2 的代价是"重载后可能认领到同会话另一个页签的布局"，因
 | 写 | 首次成功迁移后才输出 v3；失败保持 v2 只读 + `storageDegraded=true`，UI 显示"布局存储降级，修改不会保存" |
 | 兼容窗口 | v3 写入器必须能读 v2；**禁止**从 v3 降级写回 v2 |
 | 认领 | `legacy:<conn>` 记录参与 §2.3 的 S2 认领，保证老用户第一次打开能接上旧布局 |
-| 归档 | `archive(conversationId)` 把整个 v3 文件 + 备份移入 `removed-conversation-workbenches/<hash>-<ts>.json`，不删除 |
+| 删除 | 会话删除时 `purge(conversationId)` 物理删除 v3 文件及 `*.v2.bak` / `*.corrupt.bak`，移除内存缓存；不创建 `removed-conversation-workbenches` 之类归档目录 |
 
-### 6.3 兼容性风险
+### 6.3 会话删除的清理范围
+
+| 对象 | 处理 | 说明 |
+|---|---|---|
+| `<hash>.json`（v3 布局） | 物理删除 | 含 `conversation` 段与全部 `panes` |
+| `<hash>.json.v2.bak` / `.corrupt.bak` | 物理删除 | 迁移备份随会话一起清理，不留档 |
+| 内存缓存条目（200 会话 LRU） | 移除 | 防止删除后又被内存快照写回 |
+| 执行记录（`executions/*` 与该会话的结果文件） | 物理删除 | 含已落盘的结果正文；进行中的执行先 cancel 再删 |
+| 连接定义与实时会话（L1） | **不处理** | 见 R4；只有"断开共享连接 / 删除连接"能改它 |
+| 归档目录 | **不创建** | 目标状态不存在 `removed-conversation-workbenches`；若历史实验遗留该目录，按一次性清理处理，不属于设计语义 |
+
+删除是不可回退操作，因此：删除入口必须明确告知"布局、草稿、执行记录将一并删除且无法恢复"；清理失败时不能吞错，要在 `storageDegraded` 中体现并记录一条可查诊断（残留文件需可定位），但不得因此阻止会话删除本身完成。
+
+### 6.4 兼容性风险
 
 - 若同一 profile 里同时存在旧版（读 v2、写 v2）与新版插件，会出现 v3 被旧版当损坏文件改名 `.corrupt` 的情况。缓解：v3 文件保留 `version: 3` 且旧版 `parse` 的版本白名单只有 1/2 —— 旧版会走 `.corrupt.bak` 分支，不删数据但会让新版读不到。**因此 v3 上线必须与"禁止回退安装旧版"写在同一条发布说明里**，或在旧版无法识别时按 `null` 处理而不是改名（需旧版配合，属于跨版本约定）。
 
@@ -322,7 +335,8 @@ AI 工具只有一份文档（`ExecutionDocument`，按 `conversationId + connec
 | S-C3 | 关闭时存在未保存草稿 | 有一次 CAS 写；若 CAS 失败，写入丢弃并产生一条诊断，不覆盖服务端 |
 | S-C4 | 关闭最后一个页签 | 连接仍 `live`（除非显式断开）；执行记录仍在；重开后布局恢复 |
 | S-C5 | 关闭内层查询页签（非末尾） | 激活右邻；右邻不存在则左邻；再否则 `home`；`closedDrafts` 不再隐式复活；"最近关闭"需显式入口（若实现） |
-| S-C6 | 删除会话 A | `conversation-workbenches/<hash>.json` 移入 `removed-conversation-workbenches/`；执行记录取消；连接列表不变 |
+| S-C6 | 删除会话 A | `conversation-workbenches/<hash>.json` 与 `*.v2.bak` / `*.corrupt.bak` 均被物理删除（`existsSync === false`）；执行记录与结果文件被删除；连接列表不变；磁盘上不出现任何归档目录 |
+| S-C6b | 删除会话时清理失败（只读目录） | 会话删除本身完成；`storageDegraded=true`；诊断里能定位残留文件；不得把残留重新写回布局 |
 | S-C7 | 断开共享连接 | 所有页签该连接 `live=false`；布局保留；页签内提示"登录已断开，需重新登录"；不出现空白 |
 
 ### 8.4 状态与恢复（对应 G3）
@@ -375,14 +389,14 @@ AI 工具只有一份文档（`ExecutionDocument`，按 `conversationId + connec
 |---|---|---|---|
 | P0 止血 | B1/B2 boundary、四态拆分、`uiSession` 注入与 kit 对齐、卸载不回写 | 无 | 低；可独立上线 |
 | P1 身份 | `paneId` 贯通请求与持久化、内层关闭激活相邻、可见性开关 | V1–V6 结论 | 中；`tab.id` 不稳定时走 S2，需额外认领测试 |
-| P2 模型 | v3 存储 + 迁移 + `lastConnectionId` 收敛 + 会话删除归档 | P1 | 中高；跨版本回退需发布说明配合 |
+| P2 模型 | v3 存储 + 迁移 + `lastConnectionId` 收敛 + 会话删除清理（布局与执行记录，不留档） | P1 | 中高；删除不可回退，跨版本回退需发布说明配合 |
 | P3 共编 | O3 草稿分层与同步入口 | 产品确认 §7.4 | 高；改 AI 语义，需与 AI 工具负责人对齐 |
 
 风险清单：
 
 1. **`tab.id` 不稳定** → S2 认领可能与"独占"冲突；缓解见 §2.3 第 5 条与 S-R4。
 2. **宿主不支持同 kind 多实例** → "复制页签"不可用，收敛为内层页签（S3）。
-3. **跨版本回退** → v3 被旧版当损坏；必须写发布约束（§6.3）。
+3. **跨版本回退** → v3 被旧版当损坏；必须写发布约束（§6.4）。
 4. **O3 改 AI 语义** → 需要产品与 AI 工具侧共同确认；未确认前 `aiDocument` 保持会话级，仅做"不互相覆盖"的最小保护。
 5. **与在途修复并行** → P0 与当前 bugfix 可能改同一批文件（`index.tsx`、`database-workspace.tsx`、`workspace-bindings.tsx`、`conversation-workbench-store.ts`），落地前需先对齐改动范围。
 

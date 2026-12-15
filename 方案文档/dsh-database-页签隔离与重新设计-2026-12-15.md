@@ -4,7 +4,9 @@
 
 页签是独立实体：`paneId`（宿主 `tab.id`）是页签状态的根键，会话不拥有页签，只在 AI 调用的瞬间被解析成参数。现状把页签做成了"会话的一个视图"——身份用会话 id、布局写进会话文件、切会话换内容、删会话牵连布局。要改的是这层关系，不是补几个特判。
 
-下文区分两层页签：外层是 DSH 右侧栏里的 `database` 面板实例（宿主管理，即页签实体），内层是面板内的查询/对象/AI/经验库页签（插件管理，属于页签内部布局）。`conversationId` 只用于执行与 AI 归属；`generation` 是连接实时会话代次。第 8 节的断言可直接转测试用例，标 `NOT_RUN` 的项本轮未执行。
+下文区分两层页签：外层是 DSH 右侧栏里的 `database` 面板实例（宿主管理，即页签实体），内层是面板内的查询/对象/AI/经验库页签（插件管理，属于页签内部布局）。`generation` 是连接实时会话代次。第 8 节的断言可直接转测试用例，标 `NOT_RUN` 的项本轮未执行。
+
+硬约束：除 AI 侧数据（AI 文档、执行记录含结果文件、AI 默认连接指针）外，一切按 `conversationId` 绑定的内容全部删掉。布局、当前连接、schema、queryTabs、activeTabId、草稿、可见库过滤只按 `paneId` 存；请求里除 AI 调用外不带 `conversationId`；页签记录不保存 `conversationId`。
 
 ## 1. 现状哪里不符合要求
 
@@ -33,14 +35,14 @@
 
 | 层 | 键 | 内容 | 寿命 | 持久化 |
 |---|---|---|---|---|
-| L1 连接 | `conn:<id>` + `generation` | 定义、能力、实时健康、可见库偏好 | 跨页签跨会话 | `database-workspace.json` |
-| L2 会话（AI 面） | `conv:<conversationId>` | AI 协作文档、执行记录、AI 默认连接指针、AI 知识范围 | 会话创建 → 删除 | `conversations/<hash>.json`、`executions/*` |
-| L3 页签 | `pane:<paneId>` | 激活连接、schema、内层 queryTabs、activeTabId、页签草稿、视图偏好 | 创建 → 关闭（记录保留）→ GC 或重开 | `panes/<hash(paneId)>.json` |
+| L1 连接 | `conn:<id>` + `generation` | 定义、能力、实时健康 | 跨页签跨会话 | `database-workspace.json` |
+| L2 会话（只放 AI） | `conv:<conversationId>` | AI 协作文档、执行记录（含结果文件）、AI 默认连接指针 | 会话创建 → 删除 | `conversations/<hash>.json`、`executions/*` |
+| L3 页签 | `pane:<paneId>` | 激活连接、schema、内层 queryTabs、activeTabId、页签草稿、可见库过滤、视图偏好 | 创建 → 关闭（记录保留）→ GC 或重开 | `panes/<hash(paneId)>.json` |
 | L4 瞬态 | 组件实例 | 搜索词、侧栏宽度、展开集合、菜单、busy、对话框 | 挂载 → 卸载 | 不持久化 |
 
-页签状态只认 `paneId`，布局字段不允许以 `conversationId` 为键。会话只承载 AI：页签在发起 AI Query、执行或打开共编时解析当前会话，调用结束不保留归属。连接是页签的只读引用，断开/删除/编辑是"影响所有页签"的显式命令，服务端先落盘再广播。瞬态状态不上浮，也不被别人读取。
+页签状态只认 `paneId`，布局、连接选择、schema、内层页签、草稿、可见库过滤一律以 `paneId` 为键，不允许出现第二套会话键。会话只承载 AI 三块数据：页签在发起 AI Query、执行或打开共编时解析当前会话，调用结束不保留归属，也不把结果写回页签记录。连接是页签的只读引用，断开/删除/编辑是"影响所有页签"的显式命令，服务端先落盘再广播。瞬态状态不上浮，也不被别人读取。
 
-页签不保存 `conversationId`。需要会话的只有两类动作：AI Query / 执行记录 / AI 文档，调用瞬间从 `uiSession.adapter.current.key` 取，经 `sessions.list.byId` 校验；AI 默认连接指针由 AI 侧按会话维护，页签切连接不改写它。解析失败（无会话或会话已删）时浏览与只读查询照常，AI 入口置灰并提示"请先在主视图选择一个对话"。请求口径：布局/连接类 `?paneId=…`，执行/AI 类 `?paneId=…&conversationId=…`，后者只在本次调用有效。
+页签记录里没有 `conversationId` 字段。需要会话的只有 AI Query、执行记录、AI 文档三处，调用瞬间从 `uiSession.adapter.current.key` 取，经 `sessions.list.byId` 校验；AI 默认连接指针由 AI 侧按会话维护，页签切连接不改写它。解析失败（无会话或会话已删）时浏览与只读查询照常，AI 入口置灰并提示"请先在主视图选择一个对话"。请求口径：除 AI 调用外一律只带 `?paneId=…`；AI/执行类带 `?paneId=…&conversationId=…`，后者只在本次调用有效，不落盘、不回填页签。
 
 `paneId` 取宿主 `TabBodyProps.useTabInfo().tab.id`。它是否在重载、隐藏、重开后保持，本轮未验证（需要 DSH Desktop ≥0.2.2-rc.2），落地前先做：
 
@@ -79,19 +81,19 @@
 
 **关闭只在脏时回写，且带 CAS。** 现状的无条件 unmount flush 是 D5 的来源。CAS 失败就丢本地改动、记一条诊断，不覆盖服务端。
 
-**会话删除只清 L2。** `api-session/removed` 现在只做 `releaseOwner`（终止连接尝试 + 取消执行），要补 `purgeConversation`：删 AI 文档、执行记录与结果文件、默认连接指针；不碰 `panes/*`。清理失败进 `storageDegraded` 并留可定位诊断，不阻止删除完成。删除不可回退，入口要写明"AI 文档与执行记录将删除，页签布局不受影响"。
+**会话删除只清 AI 侧数据。** `api-session/removed` 现在只做 `releaseOwner`（终止连接尝试 + 取消执行），要补 `purgeConversation`：删 AI 文档、执行记录与结果文件、默认连接指针，并移除该会话的 `conversations/<hash>.json`；不碰 `panes/*`。清理失败进 `storageDegraded` 并留可定位诊断，不阻止删除完成。删除不可回退，入口要写明"AI 文档与执行记录将删除，页签布局不受影响"。
 
 **连接不随会话销毁。** 只有"断开共享连接"和"删除连接"能改变连接；否则"关掉页签会话还在"会被反复当 bug 报。
 
-**页签自持。** 布局字段不得以 `conversationId` 为键；切会话时页签可以不发任何请求。
+**页签自持。** 除 AI 调用外，请求不带 `conversationId`；页签记录不出现该字段。切会话时页签可以不发任何请求。
 
 ## 4. 行为
 
 内层页签关闭后激活右邻，没有右邻取左邻，都没有回 `fallback`（home）。外层页签关掉后谁激活由宿主决定，插件不接管——插件只保证"宿主切到哪个页签，读的就是那个页签自己的状态"，这一条不改宿主也能消除"关 A 导致 B 变样"。
 
-同时打开的多个页签（包括同一会话下的）布局、内层页签、激活连接、schema 全部独立；共享的只有连接列表与实时状态、可见库偏好。同一会话的两个页签都用 AI Query 时读写同一份 AI 文档与执行记录（见 §7），但不影响布局。任何页签的定时器或卸载回调都不得写另一个 `paneId`。
+同时打开的多个页签（包括同一会话下的）布局、内层页签、激活连接、schema、可见库过滤全部独立；共享的只有连接定义与实时状态。同一会话的两个页签都用 AI Query 时读写同一份 AI 文档与执行记录（见 §7），但不影响布局。任何页签的定时器或卸载回调都不得写另一个 `paneId`。
 
-不同连接的页签，连接树选中项、schema、查询页签互不影响。可见库偏好是连接属性，全局共享，但要带 revision 并提示"该偏好在所有页签生效"，不接受静默 last-write-wins。
+不同连接的页签，连接树选中项、schema、查询页签互不影响。可见库过滤也是页签私有的：同一个连接在两个页签里可以勾选不同的库，切换页签不互相改写，也不再像现在那样落到全局连接行上。
 
 切会话时页签不重挂载、不重置布局、不重拉连接列表；用到 AI 时按当前会话解析，草稿保留并标"草稿来自会话 A，尚未同步到会话 B"。主视图没有会话时浏览与只读查询照常，AI 入口置灰。
 
@@ -123,9 +125,9 @@ boundary 三层：面板级（整个页签 body，失败显示"此页签渲染�
 ```
 <dsh home>/database/
   panes/<sha256(paneId)[0..32]>.json     页签布局（L3）
-  conversations/<sha256(convId)[0..32]>.json  AI 文档 + AI 默认连接（L2）
-  executions/*                            执行记录（L2）
-  database-workspace.json                 连接定义 + 可见库偏好（L1）
+  conversations/<sha256(convId)[0..32]>.json  只放 AI 文档 + AI 默认连接（L2）
+  executions/*                            执行记录与结果文件（L2）
+  database-workspace.json                 连接定义（L1）
 ```
 
 页签文件：
@@ -139,10 +141,10 @@ boundary 三层：面板级（整个页签 body，失败显示"此页签渲染�
   "view": "query",
   "queryTabs": [{ "id": "sql:…", "name": "SQL-1", "sql": "select 1" }],
   "activeTabId": "sql:…",
+  "visibleSchemas": ["app", "report"],
   "draft": {
     "text": "…", "revision": 7, "baseRevision": 3,
-    "connectionGeneration": "g-…",
-    "conversationId": "conv-…"   // 仅记最近一次同步到的会话，用于提示，不用于分桶
+    "connectionGeneration": "g-…"
   },
   "updatedAt": "2026-12-15T10:00:00.000Z",
   "lastSeenAt": "2026-12-15T10:00:00.000Z",
@@ -150,7 +152,7 @@ boundary 三层：面板级（整个页签 body，失败显示"此页签渲染�
 }
 ```
 
-文件名用 `sha256(paneId)` 前 32 位，`paneId` 原文写在文件里（可能含路径字符，不能直接当文件名）。写用同目录 tmp + rename，同 `paneId` 串行；失败置 `storageDegraded` 并保留内存态。读损坏时改名 `.corrupt.<ts>` 留证并降级为空页签，不阻止打开。上限：单页签 `queryTabs` ≤ 8、单条 SQL ≤ 现有 `SQL_FIELD_MAX_LENGTH`、磁盘页签文件 ≤ 64（超了按 `lastSeenAt` 淘汰）、`closedAt` 或 `lastSeenAt` 超 30 天由启动 GC 清掉。不做目录索引，枚举即可。
+文件名用 `sha256(paneId)` 前 32 位，`paneId` 原文写在文件里（可能含路径字符，不能直接当文件名）。文件里除 `paneId` 外不出现任何会话 id 字段，schema 校验要拒绝 `conversationId`、`sessionId` 之类的键。写用同目录 tmp + rename，同 `paneId` 串行；失败置 `storageDegraded` 并保留内存态。读损坏时改名 `.corrupt.<ts>` 留证并降级为空页签，不阻止打开。上限：单页签 `queryTabs` ≤ 8、单条 SQL ≤ 现有 `SQL_FIELD_MAX_LENGTH`、磁盘页签文件 ≤ 64（超了按 `lastSeenAt` 淘汰）、`closedAt` 或 `lastSeenAt` 超 30 天由启动 GC 清掉。不做目录索引，枚举即可。
 
 恢复时机：页签挂载时并行读页签记录和连接列表；记录命中就应用布局，连接列表回来后校正（连接缺失显示空态并提示，不静默换连接）；记录未命中则新建空页签（激活连接取本地最近使用的，没有就用第一条 live）。AI 数据不参与挂载恢复，只在打开 AI Query 或执行记录时按当前会话拉。恢复期间显示骨架屏，不显示空态。宿主重载后 `tab.id` 稳定就直接恢复，不稳定走 S2，认领失败则新建并在页签头提示"未恢复上次布局"。
 
@@ -158,20 +160,19 @@ boundary 三层：面板级（整个页签 body，失败显示"此页签渲染�
 
 | 对象 | 处理 |
 |---|---|
-| AI 文档（`conversations/<hash>.json` 对应段） | 物理删除，不留档 |
+| 会话文件 `conversations/<hash>.json`（只含 AI 文档与默认连接指针） | 整个删除，不留档 |
 | 执行记录与结果文件 | 物理删除，在途先 cancel |
-| AI 默认连接指针 | 随会话删 |
 | `panes/*` | **不处理**，页签继续可用，AI 入口提示选择对话 |
 | 连接定义与实时会话 | 不处理（见 R4） |
 | 归档目录 | 不创建 |
 
-旧数据是 `conversation-workbenches/<hash(conversationId)>.json`（v1/v2），`workbenches[connectionId]` 混装了布局与 AI 文档。拆分：`schema`/`view`/`queryTabs`/`activeTabId` 进页签记录；`aiDocument`/`sharedQuery`/`aiCollab` 进会话记录；`templates`/`history` 丢弃（已由知识库和执行记录承担）；`visibleSchemas` 留在连接定义。
+旧数据是 `conversation-workbenches/<hash(conversationId)>.json`（v1/v2），`workbenches[connectionId]` 混装了布局与 AI 文档。拆分：`schema`/`view`/`queryTabs`/`activeTabId` 进页签记录；`aiDocument`/`sharedQuery`/`aiCollab` 进 `conversations/<hash>.json`；`templates`/`history` 丢弃（已由知识库和执行记录承担）；`visibleSchemas` 进页签记录（旧值是全局的，导入到被认领的遗留页签，新页签默认全选）。
 
-转换推荐 M1：首次启动扫描旧目录，每个会话只取最近更新的一条 `workbenches[connectionId]` 转成"遗留页签"记录，`paneId = "legacy-" + sha256(conversationId + connectionId)[0..16]`，`closedAt` 置为关闭时间，`adoptedBy = null`；同一会话其余的 `connectionId` 布局丢弃，并在迁移报告里列出被丢弃的连接名；会话级字段写进新的 `conversations/<hash>.json`；旧目录保留 30 天只读、不再写入，30 天后随 GC 删除。遗留记录参与 S2 认领，认领后写回 `adoptedBy`，未认领的在「恢复上一次布局」入口可见。
+转换推荐 M1：首次启动扫描旧目录，每个会话只取最近更新的一条 `workbenches[connectionId]` 转成"遗留页签"记录，`paneId = "legacy-" + sha256(conversationId + connectionId)[0..16]`，`closedAt` 置为关闭时间，`adoptedBy = null`；同一会话其余的 `connectionId` 布局丢弃，并在迁移报告里列出被丢弃的连接名。会话侧只写 AI 三块（AI 文档、默认连接指针，执行记录已在 `executions/*`）。**导入成功后立即删除旧目录，不留任何会话键**；导入失败则保留旧目录、置 `storageDegraded` 并提示重试，不允许半迁移。遗留记录参与 S2 认领，认领后写回 `adoptedBy`，未认领的在「恢复上一次布局」入口可见。
 
-备选 M2（丢弃布局）：只迁 AI 文档与执行记录，首次打开旧页签给一次性提示"旧布局不再迁移"，旧目录同样保留 30 天后删。适合旧版用量很小、且不接受"认领可能对上别的会话"的情况。建议 M1：老用户价值最高的是 queryTabs 和 schema，丢掉是明显回退，代价只是多一个"遗留页签"概念。
+备选 M2（丢弃布局）：只迁 AI 文档与执行记录，首次打开旧页签给一次性提示"旧布局不再迁移"，旧目录同样在导入成功后立即删除。适合旧版用量很小、且不接受"认领可能对上别的会话"的情况。建议 M1：老用户价值最高的是 queryTabs 和 schema，丢掉是明显回退，代价只是多一个"遗留页签"概念。
 
-兼容风险：新旧版本同时存在时各写各的（旧版写 `conversation-workbenches/`，新版写 `panes/`），互不覆盖但旧版看不到新布局；因此新版上线要和"禁止回退安装旧版"写进同一条发布说明，30 天 GC 之后再删旧目录。`tab.id` 变化且认领失败会产生孤立记录，靠 30 天 GC 收敛，不自动合并。
+兼容风险：新旧版本同时存在时各写各的（旧版写 `conversation-workbenches/`，新版写 `panes/`），互不覆盖但旧版看不到新布局；因此新版上线要和"禁止回退安装旧版"写进同一条发布说明。旧目录在导入成功时即删，不回退就没有第二份数据。`tab.id` 变化且认领失败会产生孤立记录，靠 30 天 GC 收敛，不自动合并。
 
 ## 7. AI 共编与页签独占
 
@@ -183,7 +184,7 @@ boundary 三层：面板级（整个页签 body，失败显示"此页签渲染�
 | O2 全独占 | 每页签一份文档，AI 只认页签 | 宿主没有"当前页签"语义，AI 工具契约要改 | 成本过高 |
 | O3 分层（推荐） | 会话级 AI 协作文档 + 页签级私有草稿 | 需要一次显式同步与提示 | 采用 |
 
-O3 规则：会话文档仍是 `aiDocument`，是 AI 工具唯一读写对象，归 L2；页签草稿在 `panes/<hash>.json` 的 `draft`，带四个锚 `revision`、`baseRevision`、`connectionGeneration`、`conversationId`（仅提示）；页签打开或切连接时本地无草稿就从当前会话文档 fork，有草稿则沿用不覆盖；执行用草稿快照，`identity` 带 `(connectionId, generation, revision, sql 摘要)`，回执落当前会话的执行记录，执行边界本身不改；回写会话文档只发生在用户点「发送到 AI 协作」或控制权为 user 且执行成功，回写时 `baseRevision` 落后就走冲突分支（提示、保留草稿、不覆盖）；AI 写入遇到 dirty 草稿不覆盖，只在页签上打"AI 有新版本"；切换会话后草稿保留，`draft.conversationId` 与当前会话不同就标"草稿来自会话 A，尚未同步到会话 B"，允许继续执行（记录落当前会话）但不自动回写；页签标题用 `•` 表示草稿未同步，AI 面板显示"会话文档 r7 / 本页签基于 r3"。
+O3 规则：会话文档仍是 `aiDocument`，是 AI 工具唯一读写对象，归 L2；页签草稿在 `panes/<hash>.json` 的 `draft`，只带三个锚 `revision`、`baseRevision`、`connectionGeneration`，不存 `conversationId`；页签打开或切连接时本地无草稿就从当前会话文档 fork，有草稿则沿用不覆盖；执行用草稿快照，`identity` 带 `(connectionId, generation, revision, sql 摘要)`，回执落当前会话的执行记录，执行边界本身不改；回写会话文档只发生在用户点「发送到 AI 协作」或控制权为 user 且执行成功，回写时 `baseRevision` 落后就走冲突分支（提示、保留草稿、不覆盖）；AI 写入遇到 dirty 草稿不覆盖，只在页签上打"AI 有新版本"；切换会话后草稿保留，用内存里记录的"最近同步会话"给出一次提示"草稿来自会话 A，尚未同步到会话 B"，这个提示不落盘，重载后统一显示"草稿可能未同步"，允许继续执行（记录落当前会话）但不自动回写；页签标题用 `•` 表示草稿未同步，AI 面板显示"会话文档 r7 / 本页签基于 r3"。
 
 待确认两点：页签草稿未同步时是否允许执行（当前设计允许，走草稿快照；不允许则执行前强制同步，会打断"试一下"）；AI 回答引用的是会话文档，可能与页签里正在改的 SQL 不同，文案要说明"AI 看到的是已同步版本"。
 
@@ -195,15 +196,16 @@ O3 规则：会话文档仍是 `aiDocument`，是 AI 工具唯一读写对象，
 
 | 编号 | 场景 | 断言 |
 |---|---|---|
-| S-I1 | 打开页签并记录 `tab.id` | 布局请求带 `paneId` 且等于 `tab.id`，`[data-pane]` 一致，布局请求不带 `conversationId` |
+| S-I1 | 打开页签并记录 `tab.id` | 布局请求带 `paneId` 且等于 `tab.id`，`[data-pane]` 一致；该请求与页签文件里都不含 `conversationId` |
 | S-I2 | 两个页签各选不同连接 | 两者 `paneId` 不同，`activeConnectionId` 不互相改写 |
 | S-I3 | 页签 1 新建查询、改 schema | 页签 2 的 queryTabs / schema / 激活项不变 |
-| S-I4 | 页签 1 改可见库过滤 | 页签 2 收到广播后列表一致，但 schema/queryTabs 不变，且提示"全局偏好" |
+| S-I4 | 页签 1 改可见库过滤 | 页签 2 的可见库列表、schema、queryTabs 全不变，且没有全局广播；页签 1 重开后过滤仍是自己那份 |
 | S-I5 | 检查 `panes/*` 写入 | 只命中自己的文件；服务端日志出现跨 `paneId` 写入即失败 |
 | S-I6 | 页签隐藏 | 4s 轮询停止，无布局写请求，恢复可见后有一次 revision 对比 |
 | S-I7 | 主视图 A→B→A | 页签不重挂载；树、schema、queryTabs、激活连接、激活内层页签全不变；除 AI Query 外无带 `conversationId` 的请求；无布局读写 |
 | S-I8 | 两个页签指向同一会话并用 AI Query | 布局互不影响；AI 文档与执行记录按会话共享；草稿独立，`baseRevision` 可不同 |
 | S-I9 | 无选中会话时打开页签 | 浏览与只读查询可用，AI 入口置灰并提示，不出现空白 |
+| S-I10 | 静态检查落盘数据 | 页签文件字段白名单里没有 `conversationId`/`sessionId`；`conversations/<hash>.json` 只含 AI 文档与默认连接指针；`executions/*` 只含执行数据 |
 
 关闭与删除：
 
@@ -214,7 +216,7 @@ O3 规则：会话文档仍是 `aiDocument`，是 AI 工具唯一读写对象，
 | S-C3 | 关闭时有未保存草稿 | 有一次 CAS 写；CAS 失败则丢弃并记诊断，不覆盖服务端 |
 | S-C4 | 关闭最后一个页签 | 连接仍 `live`（除非显式断开）；执行记录仍在；重开布局恢复 |
 | S-C5 | 内层查询页签关闭（非末尾） | 激活右邻→左邻→home；`closedDrafts` 不再隐式复活；"最近关闭"需显式入口 |
-| S-C6 | 删除会话 A | `panes/*` 文件与 `closedAt` 不变（内容哈希一致），页签继续可用；该会话 AI 文档、执行记录与结果文件被删；连接列表不变；无归档目录 |
+| S-C6 | 删除会话 A | `panes/*` 文件与 `closedAt` 不变（内容哈希一致），页签继续可用；该会话的 `conversations/<hash>.json`、执行记录与结果文件被删；磁盘上不再有该会话 id 的残留键；连接列表不变；无归档目录 |
 | S-C6b | 删除会话时清理失败 | 删除本身完成，`storageDegraded=true`，诊断能定位残留，残留不回写 AI 文档 |
 | S-C7 | 断开共享连接 | 所有页签该连接 `live=false`，布局保留，提示"登录已断开"，不出现空白 |
 | S-C8 | 删除会话后重开页签 | 布局正常恢复，AI Query 提示"请选择对话"，不空白、不回退默认布局 |
@@ -235,10 +237,10 @@ O3 规则：会话文档仍是 `aiDocument`，是 AI 工具唯一读写对象，
 
 | 编号 | 场景 | 断言 |
 |---|---|---|
-| S-M1 | 旧 v2 文件启动（M1） | 生成 `legacy-*` 页签记录（每会话一条）与新会话文件；`aiDocument`/`sharedQuery` 只在会话记录，布局只在页签记录 |
+| S-M1 | 旧 v2 文件启动（M1） | 生成 `legacy-*` 页签记录（每会话一条）与只含 AI 数据的会话文件；`aiDocument`/`sharedQuery` 只在会话文件，布局只在页签记录；导入成功后旧目录被删除，磁盘上不再有按会话键的布局 |
 | S-M2 | 旧会话有多个连接布局 | 只转最近更新一条，其余丢弃并在迁移报告列出连接名 |
 | S-M3 | 新页签首次打开且有遗留记录 | S2 认领成功写回 `adoptedBy`，提示"已恢复上次布局"，无跨会话串台 |
-| S-M4 | 30 天后 | 旧 `conversation-workbenches/` 被 GC 删除，未认领遗留记录一并清理 |
+| S-M4 | 迁移完成时与 30 天后 | 导入成功即删旧目录（S-M1 覆盖）；30 天只约束未认领的遗留页签记录，由 GC 清理 |
 | S-M5 | 写盘失败 | `storageDegraded=true`，顶部提示降级，内存态不丢 |
 | S-M6 | 回退安装旧版 | 发布说明含禁止回退；回退后新版 `panes/*` 不被读取（空布局，不删文件） |
 
@@ -250,9 +252,9 @@ AI 共编：
 | S-A2 | 页签 1 执行 | 用草稿快照；回执落页签 1 结果网格与当前会话执行记录；页签 2 结果不变 |
 | S-A3 | 页签 1 点「发送到 AI 协作」 | 会话文档 revision+1，页签 2 收到新版本标记但不被覆盖 |
 | S-A4 | AI 改写文档而页签 1 有未同步草稿 | 草稿保留，显示"AI 有新版本"，不自动覆盖 |
-| S-A5 | 页签在会话 A 有草稿，切到 B 后执行 | 草稿保留并提示来自 A；记录落 B；不回写 B 的文档；布局不变 |
+| S-A5 | 页签在会话 A 有草稿，切到 B 后执行 | 草稿保留并提示来自 A（提示只在内存，重载后显示"草稿可能未同步"）；记录落 B；不回写 B 的文档；布局不变 |
 
-自动化分层：单测走 `npm run check`，覆盖页签 store（读写/GC/上限）、`paneId` 键构造、会话清理只删 L2、旧数据拆分、CAS、关闭激活规则；受控 UI 走 `npm run test:sql-workspace`，覆盖 S-I3、S-I7、S-C5、S-C6、S-A1~A2、S-R2；真实宿主走 `scripts/*-ui-acceptance.mjs` 加手测，覆盖 S-I1~I9、S-C1~C8、S-R1~R7、S-M1~M6（本轮 `NOT_RUN`）。
+自动化分层：单测走 `npm run check`，覆盖页签 store（读写/GC/上限/字段白名单拒 `conversationId`）、`paneId` 键构造、会话清理只删 AI 侧数据、旧数据拆分与导入后删目录、CAS、关闭激活规则；受控 UI 走 `npm run test:sql-workspace`，覆盖 S-I3、S-I4、S-I7、S-C5、S-C6、S-A1~A2、S-R2；真实宿主走 `scripts/*-ui-acceptance.mjs` 加手测，覆盖 S-I1~I10、S-C1~C8、S-R1~R7、S-M1~M6（本轮 `NOT_RUN`）。
 
 通过判据：S-I7、S-C6、S-R4/S-R7、S-I3 四条反例断言必须从"现状失败"变为通过；4 个数据源 × 深浅色 × 420/768/1200px 无布局回归；无白屏；关闭页签后 5 分钟内不出现指向已关闭 `paneId` 的写请求。
 
@@ -262,10 +264,10 @@ AI 共编：
 |---|---|---|---|
 | P0 止血 | boundary、四态拆分、`uiSession` 注入、卸载不回写 | 无 | 低，可独立上线 |
 | P1 身份 | `paneId` 贯通请求与持久化、内层关闭激活相邻、可见性开关、切会话不换布局 | V1–V6 | 中，`tab.id` 不稳定时走 S2 |
-| P2 模型 | 页签独立存储、会话 store 拆分、旧数据迁移、会话删除只清 L2 | P1 | 中高，迁移与 GC 需一次真实数据演练 |
+| P2 模型 | 页签独立存储、会话文件只留 AI 三块、旧数据一次性导入后删旧目录、会话删除只清 AI 侧 | P1 | 中高，导入即删旧目录，必须先用真实数据演练失败回滚 |
 | P3 共编 | O3 草稿分层与跨会话提示 | 产品确认 §7 | 高，改 AI 语义 |
 
-风险：`tab.id` 不稳定时 S2 认领可能对上别的布局（靠 S-R4 守）；宿主不支持同 kind 多实例时"复制页签"不可用（S3）；迁移可能把会话布局炸成多个页签（已用"每会话只转一条"约束，仍需 S-M2 演练）；孤立页签文件依赖 30 天 GC 与 64 上限，要监控 `panes/` 文件数；O3 未获产品确认前 `aiDocument` 保持会话级，只做"不互相覆盖"的最小保护；P0/P1 与在途 bugfix 会改同一批文件（`index.tsx`、`database-workspace.tsx`、`workspace-bindings.tsx`、`conversation-workbench-store.ts`），落地前先对齐范围。
+风险：`tab.id` 不稳定时 S2 认领可能对上别的布局（靠 S-R4 守）；宿主不支持同 kind 多实例时"复制页签"不可用（S3）；迁移可能把会话布局炸成多个页签（已用"每会话只转一条"约束，仍需 S-M2 演练）；迁移是"导入成功即删旧目录"，中断路径（导入失败保留旧目录 + 降级提示）必须在演练里走一遍；孤立页签文件依赖 30 天 GC 与 64 上限，要监控 `panes/` 文件数；O3 未获产品确认前 `aiDocument` 保持会话级，只做"不互相覆盖"的最小保护；P0/P1 与在途 bugfix 会改同一批文件（`index.tsx`、`database-workspace.tsx`、`workspace-bindings.tsx`、`conversation-workbench-store.ts`），落地前先对齐范围。
 
 ## 10. 不做的事
 

@@ -36,7 +36,7 @@
 | 层 | 键 | 内容 | 寿命 | 持久化 |
 |---|---|---|---|---|
 | L1 连接 | `conn:<id>` + `generation` | 定义、能力、实时健康；**全局共享，不属于任何页签** | 跨页签跨会话 | `database-workspace.json` |
-| L2 会话（只放 AI） | `conv:<conversationId>` | AI 协作文档、执行记录（含结果文件）、AI 默认连接指针 | 会话创建 → 删除 | `conversations/<hash>.json`、`executions/*` |
+| L2 会话（只放 AI） | `conv:<conversationId>` | AI 协作文档、执行记录、AI 默认连接指针；结果文件在 `<cwd>/.dsh/database-results/<executionId>.csv` | 会话创建 → 删除 | `conversations/<hash>.json`、`executions/*`；结果文件属会话工作区，不计入插件自有存储 |
 | L3 页签 | `pane:<paneId>` | 激活连接、schema、内层 queryTabs、activeTabId、页签草稿、可见库过滤、视图偏好 | 创建 → 关闭（删记录）→ 重开即新页签 | `panes/<hash(paneId)>.json` |
 | L4 瞬态 | 组件实例 | 搜索词、侧栏宽度、展开集合、菜单、busy、对话框 | 挂载 → 卸载 | 不持久化 |
 
@@ -82,7 +82,7 @@
 
 **关闭即删除，没有事后回写。** 现状的无条件 unmount flush 是 D5 的来源。关闭时取消挂起的 debounce、丢弃未落盘改动，再删记录；晚到的写请求按"记录不存在"拒绝，不得重建文件，否则等于复活已关页签。需要长期留下的 SQL 走知识库或模板显式保存，不靠页签记录兜底。
 
-**会话删除只清 AI 侧数据。** `api-session/removed` 现在只做 `releaseOwner`（终止连接尝试 + 取消执行），要补 `purgeConversation`：删 AI 文档、执行记录与结果文件、默认连接指针，并移除该会话的 `conversations/<hash>.json`；不碰 `panes/*`。清理失败进 `storageDegraded` 并留可定位诊断，不阻止删除完成。删除不可回退，入口要写明"AI 文档与执行记录将删除，页签布局不受影响"。
+**会话删除只清 AI 侧数据。** `api-session/removed` 现在只做 `releaseOwner`（终止连接尝试 + 取消执行），要补 `purgeConversation`：删 AI 文档、执行记录、默认连接指针，并移除该会话的 `conversations/<hash>.json`；会话工作区的结果文件 `<cwd>/.dsh/database-results/<executionId>.csv` 一并删，删不掉只记告警、不进 `storageDegraded`；不碰 `panes/*`。插件自有存储清理失败才进 `storageDegraded` 并留可定位诊断，不阻止删除完成。删除不可回退，入口要写明"AI 文档与执行记录将删除，页签布局不受影响"。
 
 **连接不随会话销毁。** 只有"断开共享连接"和"删除连接"能改变连接；否则"关掉页签会话还在"会被反复当 bug 报。
 
@@ -131,7 +131,8 @@ boundary 三层：面板级（整个页签 body，失败显示"此页签渲染�
 <dsh home>/database/
   panes/<sha256(paneId)[0..32]>.json     页签布局（L3）
   conversations/<sha256(convId)[0..32]>.json  只放 AI 文档 + AI 默认连接（L2）
-  executions/*                            执行记录与结果文件（L2）
+  executions/*                            执行记录（L2）
+  <cwd>/.dsh/database-results/<executionId>.csv  结果文件（会话工作区；结果文件属会话工作区，不计入插件自有存储）
   database-workspace.json                 连接定义（L1）
 ```
 
@@ -166,7 +167,8 @@ boundary 三层：面板级（整个页签 body，失败显示"此页签渲染�
 | 对象 | 处理 |
 |---|---|
 | 会话文件 `conversations/<hash>.json`（只含 AI 文档与默认连接指针） | 整个删除，不留档 |
-| 执行记录与结果文件 | 物理删除，在途先 cancel |
+| 执行记录 | 物理删除，在途先 cancel |
+| 结果文件 `<cwd>/.dsh/database-results/<executionId>.csv` | 物理删除；删不掉只记告警，不动 `storageDegraded`（结果文件属会话工作区，不计入插件自有存储） |
 | `panes/*` | **不处理**，页签继续可用，AI 入口提示选择对话 |
 | 连接定义与实时会话 | 不处理（见 R4） |
 
@@ -221,7 +223,7 @@ O3 规则：会话文档仍是 `aiDocument`，是 AI 工具唯一读写对象，
 | S-C4 | 关闭最后一个页签 | 连接仍 `live`（除非显式断开）；执行记录仍在；重开为空页签，不恢复布局 |
 | S-C5 | 内层查询页签关闭（非末尾） | 激活右邻→左邻→home；`closedDrafts` 不再隐式复活；"最近关闭"需显式入口 |
 | S-C6 | 删除会话 A | `panes/*` 文件与页签内容不变（哈希一致），页签继续可用；该会话的 `conversations/<hash>.json`、执行记录与结果文件被删；磁盘上不再有该会话 id 的残留键；连接列表不变；无归档目录 |
-| S-C6b | 删除会话时清理失败 | 删除本身完成，`storageDegraded=true`，诊断能定位残留，残留不回写 AI 文档 |
+| S-C6b | 删除会话时清理失败 | 前提改了：清理失败 = 插件自有存储写入失败（`conversations/*`、`executions/*`、`panes/*`），此时删除本身完成、`storageDegraded=true`、诊断能定位残留、残留不回写 AI 文档；会话工作区的 CSV 残留不进 `storageDegraded`，只走告警（`conversationId`、`executionId`、`path`、`reason`） |
 | S-C7 | 断开共享连接 | 所有页签该连接 `live=false`，布局保留，提示"登录已断开"，不出现空白 |
 | S-C8 | 删除会话后重开页签 | 布局正常恢复，AI Query 提示"请选择对话"，不空白、不回退默认布局 |
 | S-C9 | 关闭页签后立刻杀进程再重载 | 该页签不出现，`panes/` 无对应文件；启动收尾不重建它，晚到的写被拒 |

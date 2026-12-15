@@ -7,9 +7,13 @@
  *
  * 现状（沙箱 node v22.23.4 实测，见 M1a 测试设计同目录文档）：
  * - 用例 1 红：现在返回 INSTANCE_UNKNOWN，修补后应为 undefined。
- * - 用例 2 红：传环境名现在返回 INSTANCE_MISMATCH，修补后应为 undefined。
+ * - 用例 2 红：传 id 那条现在绿，传环境名那条返回 INSTANCE_MISMATCH，修补后两条都应放行。
  * - 用例 3 绿：单目标但传了没选中的值，仍须 INSTANCE_MISMATCH（防止修成"单目标全放行"）。
  * - 用例 4 绿：旧日志缺 name 的 ENV_MISMATCH 仍判 blocked（T1 删环境层后必须还绿）。
+ *
+ * 预期红绿一览（落仓 → 改代码 → 复核）：
+ *   用例 1 红→绿   用例 2 红→绿   用例 3 绿→绿   用例 4 绿→绿
+ * 用例 1、2 变绿只能靠 T2 改 guard.ts；用例 3、4 是回归锁，改完仍红就说明修过头或删错码。
  *
  * 不要单独运行本文件：它依赖 host.test.mjs 的局部夹具。
  */

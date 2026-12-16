@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-w="1280" data-state="normal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsh-database 查询结果网格 · 设计预览</title>
+<style>
+/* 预览工具条（宿主外壳，不属于产品样式） */
+:root{ --pv-bg:#EFF1F4; --pv-fg:#1B1F26; --pv-surf:#FFFFFF; --pv-line:#D9DEE5; --pv-mute:#5F6975; }
+html[data-theme="dark"]{ --pv-bg:#0B0C0E; --pv-fg:#EDEFF2; --pv-surf:#17181B; --pv-line:#2B2E34; --pv-mute:#9AA2AC; }
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--pv-bg); color:var(--pv-fg); padding:64px 24px 28px;
+  display:flex; flex-direction:column; align-items:center; gap:14px;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Helvetica Neue",Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+[hidden]{display:none !important}
+.pvbar{position:fixed; top:0; left:0; right:0; z-index:60; height:48px; display:flex; align-items:center; gap:14px;
+  padding:0 16px; background:var(--pv-surf); border-bottom:1px solid var(--pv-line)}
+.pvbar .pv-title{font-size:12px; color:var(--pv-mute); white-space:nowrap}
+.pvbar .pv-title b{color:var(--pv-fg); font-weight:600}
+.pvset{display:flex; align-items:center; gap:3px; flex:none; white-space:nowrap}
+.pvset>i{white-space:nowrap; font-style:normal; font-size:11px; color:var(--pv-mute); margin-right:4px}
+.pvset button{height:26px; padding:0 10px; border:1px solid var(--pv-line); border-radius:8px; background:transparent;
+  color:var(--pv-fg); font:inherit; font-size:12px; cursor:pointer; font-variant-numeric:tabular-nums}
+.pvset button:hover{border-color:var(--pv-mute)}
+.pvset button.on{background:var(--pv-fg); border-color:var(--pv-fg); color:var(--pv-surf)}
+.pvbar .pv-right{margin-left:auto; display:flex; align-items:center; gap:8px; font-size:11px; color:var(--pv-mute)}
+.pvdemo{display:inline-flex; align-items:center; height:20px; padding:0 6px; border:1px dashed var(--pv-line); border-radius:4px; font-size:11px}
+.pvlegend{width:min(1280px,100%); display:flex; gap:10px; flex-wrap:wrap; align-items:baseline;
+  font-size:11.5px; line-height:16px; color:var(--pv-mute); font-variant-numeric:tabular-nums}
+.pvlegend b{font-weight:600; color:var(--pv-fg)}
+.pvlegend .lg-name{font-size:12px; font-weight:600; color:var(--pv-fg)}
+.pvlegend .lg-sep{color:var(--pv-line)}
+
+/* database token 层（theme.css 真值）· 几何按 17-P7 §4 */
+.db{
+  --bg:#F5F7FA; --panel:#FFFFFF; --surface:#FBFCFE; --nav:#EEF2F7; --hover:#F1F5FA;
+  --tree-sel:#E1EBFB; --row-sel:#E1EBFB;
+  --text:#1B242E; --muted:#55616E; --placeholder:#66727F;
+  --line:#E2E8EF; --line-soft:#EDF1F6; --grid-line:#E7EDF3; --line-strong:#C9D4DF;
+  --accent:#2563EB; --on-accent:#FFFFFF; --tint:#E7EFFC;
+  --ok:#1F7A45; --ok-text:#3F8261; --warn:#9A4A08; --error:#B42318; --info:#1A5FA8;
+  --ok-tint:#E6F2EA; --warn-tint:#F7EDE1; --error-tint:#FBE9E7; --mix:8%;
+  --kw:#1D4ED8; --str:#1F7A45; --num:#B45309; --cmt:#6B7785;
+  --r-ctl:8px; --r-panel:8px; --r-ovl:12px;
+  --h-ctl:28px; --h-inline:26px; --h-icon:24px;
+  --row:27px; --row-head:30px; --rtab:24px; --nav-h:56px; --sb:28px;
+  --f-ui:13px; --f-meta:12px; --f-mono:11px;
+  --bw:1px; --tr:120ms;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Helvetica Neue",Arial,sans-serif;
+  --mono:"SF Mono","JetBrains Mono","Fira Code",Consolas,"Liberation Mono",Menlo,"PingFang SC","Microsoft YaHei";
+  width:min(1280px,100%); height:760px; overflow:hidden; display:flex; flex-direction:column;
+  background:var(--panel); color:var(--text); border:var(--bw) solid var(--line); border-radius:16px;
+  box-shadow:0 1px 2px rgba(15,23,42,.06), 0 26px 56px -32px rgba(15,23,42,.55);
+  font:var(--f-ui)/20px var(--sans);
+  transition:background var(--tr) ease-out, color var(--tr) ease-out, border-color var(--tr) ease-out;
+}
+html[data-theme="dark"] .db{
+  --bg:#14181E; --panel:#1D222A; --surface:#232A33; --nav:#222831; --hover:#2A313B;
+  --tree-sel:#2F4160; --row-sel:#2F4160;
+  --text:#F3F6FA; --muted:#B7C1CD; --placeholder:#8A96A3;
+  --line:#333B45; --line-soft:#272E37; --grid-line:#2C333C; --line-strong:#4A5460;
+  --accent:#6BAAFF; --on-accent:#131820; --tint:#25344A;
+  --ok:#7BDD8A; --ok-text:#8FCFAB; --warn:#F0B75E; --error:#FFB4A9; --info:#79BCF2;
+  --ok-tint:#1F3A28; --warn-tint:#453821; --error-tint:#452828; --mix:14%;
+  --kw:#8FC3FF; --str:#8FE89C; --num:#F7C56B; --cmt:#C4CEDB;
+  box-shadow:0 1px 2px rgba(0,0,0,.5), 0 30px 64px -32px rgba(0,0,0,.9);
+}
+.db :where(button,input){font:inherit; color:inherit}
+.db :where(button){display:inline-flex; align-items:center; justify-content:center; gap:6px; border:0;
+  background:transparent; cursor:pointer; white-space:nowrap; padding:0; border-radius:var(--r-ctl)}
+.db :where(button):focus-visible,.db :where(input):focus-visible{outline:2px solid var(--accent); outline-offset:1px}
+.db p{margin:0}
+.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
+.ic.fill{fill:currentColor;stroke:none}
+.ic.sm{width:14px;height:14px}
+.grow{flex:1;min-width:0}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.vline{width:1px;height:18px;background:var(--line);flex:none}
+
+.ctl{height:var(--h-ctl); padding:0 10px; border:var(--bw) solid var(--line); background:var(--panel);
+  border-radius:var(--r-ctl); font-size:var(--f-ui); transition:background var(--tr) ease-out, border-color var(--tr) ease-out}
+.ctl:hover{background:var(--hover); border-color:var(--line-strong)}
+.ctl.primary{background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:600}
+.ctl.ghost{background:transparent}
+.txb{height:var(--h-inline); padding:0 7px; border-radius:4px; font-size:var(--f-ui)}
+.txb:hover{background:var(--hover)}
+.ibtn{width:var(--h-icon); height:var(--h-icon); border-radius:4px; color:var(--muted)}
+.ibtn:hover{background:var(--hover); color:var(--text)}
+.dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--muted)}
+.dot.ok{background:var(--ok)} .dot.err{background:var(--error)} .dot.warn{background:var(--warn)}
+.pill{height:var(--h-inline); padding:0 8px; gap:6px; border-radius:4px; border:var(--bw) solid var(--line);
+  font-size:var(--f-meta); background:var(--panel); display:inline-flex; align-items:center; flex:none; white-space:nowrap}
+
+/* 页头 · nav 56 / 页标题 16 */
+.res-nav{height:var(--nav-h); flex:none; display:flex; align-items:center; gap:10px; padding:0 16px;
+  border-bottom:var(--bw) solid var(--line); background:var(--panel)}
+.nav-title{min-width:0; display:flex; flex-direction:column; gap:2px}
+.nav-title h1{margin:0; font-size:16px; line-height:24px; font-weight:600; letter-spacing:.01em}
+.nav-meta{font-size:var(--f-meta); color:var(--muted); line-height:18px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.nav-meta .sep{color:var(--line-strong); padding:0 4px}
+
+/* 结果页签 · 24 */
+.rtabs{height:var(--rtab); flex:none; display:flex; align-items:center; gap:2px; padding:0 16px;
+  border-bottom:var(--bw) solid var(--line); background:var(--surface)}
+.rtab{height:var(--rtab); padding:0 8px; border-radius:0; font-size:var(--f-meta); color:var(--muted);
+  border-bottom:2px solid transparent; display:inline-flex; align-items:center; gap:6px; flex:none}
+.rtab:hover{color:var(--text)}
+.rtab.is-on{color:var(--text); font-weight:600; border-bottom-color:var(--accent)}
+.rt-status{display:inline-flex; align-items:center; gap:5px; margin-left:8px; font-size:var(--f-meta);
+  color:var(--text); flex:none; white-space:nowrap}
+.rt-status .ic{width:12px;height:12px}
+.rt-status.ok .ic{color:var(--ok)} .rt-status.bad .ic{color:var(--error)} .rt-status.warn .ic{color:var(--warn)}
+.rt-status .sep{color:var(--line-strong)}
+.rt-acts{display:flex; align-items:center; gap:2px; margin-left:auto}
+
+/* 网格 */
+.gridwrap{flex:1; min-height:0; position:relative; display:flex; flex-direction:column}
+.gridscroll{flex:1; min-height:0; overflow:auto; scrollbar-width:thin; scrollbar-color:var(--line-strong) transparent}
+.gridscroll::-webkit-scrollbar{width:10px; height:10px}
+.gridscroll::-webkit-scrollbar-track{background:var(--surface)}
+.gridscroll::-webkit-scrollbar-thumb{background:var(--line-strong); border:2px solid var(--surface); border-radius:8px}
+.grid{border-collapse:separate; border-spacing:0; width:max-content; min-width:100%; table-layout:fixed; font-size:var(--f-meta)}
+.grid th{height:var(--row-head); padding:0 10px; text-align:left; font-weight:600; font-size:var(--f-meta);
+  color:var(--muted); background:var(--surface); border-bottom:var(--bw) solid var(--line);
+  border-right:var(--bw) solid var(--grid-line); position:sticky; top:0; z-index:2; white-space:nowrap}
+.grid th:first-child{left:0; z-index:3; border-right:var(--bw) solid var(--line)}
+.grid th .k{font-family:var(--mono); font-weight:600; letter-spacing:.01em}
+.grid td{height:var(--row); padding:0 10px; border-bottom:var(--bw) solid var(--grid-line);
+  border-right:var(--bw) solid var(--grid-line); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.grid td:first-child{position:sticky; left:0; z-index:1; background:var(--panel); color:var(--muted);
+  font-family:var(--mono); font-size:var(--f-mono); text-align:right; border-right:var(--bw) solid var(--line)}
+.grid tbody tr:hover td{background:var(--hover)}
+.grid tbody tr:hover td:first-child{background:var(--hover)}
+.grid tbody tr.sel td{background:var(--row-sel)}
+.grid tbody tr.sel td:first-child{background:var(--row-sel); box-shadow:inset 2px 0 0 var(--accent); color:var(--text)}
+.grid .c-num{text-align:right; font-family:var(--mono); font-variant-numeric:tabular-nums}
+.grid .c-mono{font-family:var(--mono); font-size:var(--f-meta)}
+.sdot{width:5px;height:5px;border-radius:50%;display:inline-block;margin-right:6px;vertical-align:1px}
+.sdot.ok{background:var(--ok)} .sdot.warn{background:var(--warn)} .sdot.err{background:var(--error)} .sdot.info{background:var(--info)}
+.fade-r{position:absolute; top:0; right:10px; bottom:10px; width:28px; pointer-events:none;
+  background:linear-gradient(to right, transparent, var(--panel) 70%);
+  border-left:var(--bw) solid color-mix(in srgb, var(--line) 55%, transparent)}
+.scroll-hint{position:absolute; right:16px; bottom:26px; width:var(--h-icon); height:var(--h-icon); border-radius:50%;
+  color:var(--text); background:var(--panel); border:var(--bw) solid var(--line-strong);
+  box-shadow:0 2px 8px rgba(15,23,42,.12)}
+.pager{display:flex; align-items:center; gap:2px}
+.pg{min-width:var(--h-icon); height:var(--h-icon); padding:0 5px; border-radius:4px; font-size:var(--f-meta);
+  color:var(--muted); font-family:var(--mono); font-variant-numeric:tabular-nums}
+.pg:hover{background:var(--hover); color:var(--text)}
+.pg.is-on{background:var(--tint); color:var(--text); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent)}
+.pg .ic{width:11px;height:11px}
+.rfoot{height:var(--sb); flex:none; display:flex; align-items:center; gap:10px; padding:0 16px;
+  border-top:var(--bw) solid var(--line); font-size:var(--f-meta); color:var(--muted); background:var(--surface)}
+.rfoot .sel-count{color:var(--text)}
+.rfoot .sep{color:var(--line-strong); padding:0 4px}
+
+/* 状态容器 */
+.rstate{flex:1; min-height:0; display:flex; align-items:center; justify-content:center; padding:24px}
+.rstate .statebox{max-width:600px; width:100%}
+.statebox{display:flex; gap:12px; padding:16px; border-radius:var(--r-panel);
+  border:var(--bw) solid color-mix(in srgb, var(--tone) 34%, var(--line));
+  background:color-mix(in srgb, var(--tone) var(--mix), var(--panel)); color:var(--text)}
+.statebox .st-ic{width:20px;height:20px;color:var(--tone);margin-top:2px}
+.statebox .st-body{min-width:0; display:flex; flex-direction:column; gap:4px}
+.st-title{font-size:var(--f-ui); font-weight:600}
+.st-meta{font-size:var(--f-meta); color:var(--muted); line-height:18px}
+.st-acts{display:flex; align-items:center; gap:8px; margin-top:8px; flex-wrap:wrap}
+.codeslot{height:var(--h-inline); padding:0 8px; display:inline-flex; align-items:center; gap:6px; border-radius:4px;
+  border:var(--bw) solid color-mix(in srgb, var(--tone) 45%, var(--line)); background:var(--panel);
+  font-family:var(--mono); font-size:var(--f-mono); color:var(--text)}
+.tone-error{--tone:var(--error)} .tone-warn{--tone:var(--warn)}
+.tone-muted{--tone:var(--line-strong)} .tone-accent{--tone:var(--accent)}
+
+.sbar{height:var(--sb); flex:none; display:flex; align-items:center; padding:0 16px;
+  border-top:var(--bw) solid var(--line); background:var(--nav); font-size:var(--f-meta); color:var(--text)}
+.sb-seg{display:inline-flex; align-items:center; gap:6px; padding:0 10px; white-space:nowrap}
+.sb-seg:first-child{padding-left:0}
+.sb-seg+.sb-seg{border-left:var(--bw) solid color-mix(in srgb, var(--line-strong) 60%, transparent)}
+.sb-seg.dim{color:var(--muted)}
+.sb-seg.ok .dot{background:var(--ok)} .sb-seg.err .dot{background:var(--error)}
+
+html[data-w="420"] .db{width:420px}
+html[data-w="420"] .hide420{display:none !important}
+html[data-w="420"] .pill{display:none}
+html[data-w="420"] .rt-status{display:none}
+html[data-w="420"] .rtabs .rt-acts{margin-left:auto}
+html[data-w="420"] .res-nav{padding:0 12px; gap:6px}
+html[data-w="420"] .res-nav h1{font-size:16px}
+html[data-w="420"] .rtabs,html[data-w="420"] .rfoot,html[data-w="420"] .sbar{padding-left:12px; padding-right:12px}
+html[data-w="420"] .rfoot .hide420{display:none !important}
+html[data-w="420"] .rstate{padding:12px}
+</style>
+</head>
+<body>
+
+<div class="pvbar" role="group" aria-label="预览开关">
+  <span class="pv-title"><b>样式重设计</b> · 2026-12-16 · 17-P7 定稿</span>
+  <div class="pvset"><i>主题</i>
+    <button type="button" data-set="theme" data-val="light" class="on">浅色</button>
+    <button type="button" data-set="theme" data-val="dark">深色</button>
+  </div>
+  <div class="pvset"><i>宽度</i>
+    <button type="button" data-set="w" data-val="1280" class="on">1280</button>
+    <button type="button" data-set="w" data-val="420">420</button>
+  </div>
+  <div class="pvset"><i>状态</i>
+    <button type="button" data-set="state" data-val="normal" class="on">正常</button>
+    <button type="button" data-set="state" data-val="empty">空</button>
+    <button type="button" data-set="state" data-val="error">错误</button>
+    <button type="button" data-set="state" data-val="denied">无权限</button>
+  </div>
+  <div class="pv-right"><span class="pvdemo">静态稿 · 无外链</span></div>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-chev" viewBox="0 0 16 16"><path d="M4 6.4 8 10.4 12 6.4"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 16 16"><path d="M6.4 4 10.4 8 6.4 12"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="M4.6 4.6l6.8 6.8M11.4 4.6l-6.8 6.8"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.4 8.4 6.4 11.4 12.6 4.6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.6" y="5.6" width="7.4" height="7.4" rx="1.2"/><path d="M10.4 3.4H4.2a1 1 0 0 0-1 1v6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 16 16"><path d="M8 3v7M5.2 7.4 8 10.2l2.8-2.8M3.4 12.6h9.2"/></symbol>
+  <symbol id="i-brace" viewBox="0 0 16 16"><path d="M6.2 3.4c-1.4 0-1.5 1.2-1.5 2.2S4.4 8 3.1 8c1.3 0 1.6.8 1.6 2.4s.2 2.2 1.5 2.2M9.8 3.4c1.4 0 1.5 1.2 1.5 2.2S11.6 8 12.9 8c-1.3 0-1.6.8-1.6 2.4s-.2 2.2-1.5 2.2"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 16 16"><path d="M8 2.8 13.6 12.9H2.4Z"/><path d="M8 6.4v3.1M8 11.2v.2"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.46-3.54M13 3.2V6.2H10"/></symbol>
+  <symbol id="i-table" viewBox="0 0 16 16"><rect x="2.6" y="3.2" width="10.8" height="9.6" rx="1.4"/><path d="M2.6 6.6h10.8M6.4 6.6v6.2"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.4" y="6.9" width="9.2" height="6.4" rx="1.3"/><path d="M5.6 6.9V5.2a2.4 2.4 0 0 1 4.8 0v1.7"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 2.4 12.6 4v4.1c0 2.9-2 4.6-4.6 5.3-2.6-.7-4.6-2.4-4.6-5.3V4Z"/></symbol>
+</svg>
+
+<main class="db">
+  <!-- 页头 -->
+  <header class="res-nav">
+    <div class="nav-title">
+      <h1>查询结果</h1>
+      <p class="nav-meta">commerce_dev<span class="sep">/</span>orders<span class="sep">/</span>查询 1<span class="sep">/</span>6 列 · 第 1 页</p>
+    </div>
+    <span class="grow"></span>
+    <span class="pill" data-show="normal">已选中 <span class="mono">1</span> 行</span>
+    <span class="pill" data-show="empty">0 行</span>
+    <span class="pill" data-show="error"><span class="dot err"></span>失败</span>
+    <span class="pill" data-show="denied"><svg class="ic sm" style="color:var(--warn)"><use href="#i-lock"/></svg>只读</span>
+    <button class="ctl hide420" type="button"><svg class="ic"><use href="#i-copy"/></svg>复制</button>
+    <button class="ctl" type="button"><svg class="ic"><use href="#i-down"/></svg>导出 CSV</button>
+    <button class="ibtn" type="button" title="关闭"><svg class="ic"><use href="#i-x"/></svg></button>
+  </header>
+
+  <!-- 结果页签 24 -->
+  <div class="rtabs">
+    <button class="rtab" type="button">消息</button>
+    <button class="rtab" type="button">摘要</button>
+    <button class="rtab is-on" type="button" aria-selected="true">结果</button>
+    <button class="rtab" type="button">执行计划</button>
+    <span class="rt-status ok" data-show="normal"><svg class="ic"><use href="#i-check"/></svg>成功<span class="sep">·</span><span class="mono">1284 行</span><span class="sep">·</span><span class="mono">350 ms</span></span>
+    <span class="rt-status ok" data-show="empty"><svg class="ic"><use href="#i-check"/></svg>成功<span class="sep">·</span><span class="mono">0 行</span></span>
+    <span class="rt-status bad" data-show="error"><svg class="ic"><use href="#i-x"/></svg>失败<span class="sep">·</span><span class="mono">42P01</span></span>
+    <span class="rt-status warn" data-show="denied"><svg class="ic"><use href="#i-lock"/></svg>只读结果</span>
+    <div class="rt-acts">
+      <button class="ibtn" type="button" title="复制整表"><svg class="ic"><use href="#i-copy"/></svg></button>
+      <button class="ibtn" type="button" title="查看 JSON"><svg class="ic"><use href="#i-brace"/></svg></button>
+    </div>
+  </div>
+
+  <!-- 网格：表头 30 / 行 27 -->
+  <div class="gridwrap" data-hide="empty error denied">
+    <div class="gridscroll">
+      <table class="grid">
+        <colgroup>
+          <col style="width:44px"><col style="width:72px"><col style="width:184px"><col style="width:112px">
+          <col style="width:104px"><col style="width:112px"><col style="width:96px"><col style="width:168px">
+          <col style="width:168px"><col style="width:168px"><col style="width:240px"><col style="width:120px">
+        </colgroup>
+        <thead>
+          <tr>
+            <th class="k">#</th><th class="k">id</th><th class="k">order_no</th><th class="k">customer</th>
+            <th class="k">amount</th><th class="k">status</th><th class="k">channel</th>
+            <th class="k">created_at</th><th class="k">updated_at</th><th class="k">paid_at</th>
+            <th class="k">note</th><th class="k">tags</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>1</td><td class="c-mono">10081</td><td class="c-mono">ORD-20260912-0081</td><td>张*</td><td class="c-num">299.00</td><td><span class="sdot ok"></span>paid</td><td>wechat</td><td class="c-mono">2026-09-12 10:58:00</td><td class="c-mono">2026-09-12 11:02:14</td><td class="c-mono">2026-09-12 10:58:41</td><td style="color:var(--muted)">—</td><td>vip</td></tr>
+          <tr><td>2</td><td class="c-mono">10082</td><td class="c-mono">ORD-20260912-0082</td><td>李*</td><td class="c-num">1280.00</td><td><span class="sdot warn"></span>pending</td><td>alipay</td><td class="c-mono">2026-09-12 10:55:00</td><td class="c-mono">2026-09-12 10:55:00</td><td style="color:var(--muted)">—</td><td>待人工复核</td><td>—</td></tr>
+          <tr class="sel"><td>3</td><td class="c-mono">10083</td><td class="c-mono">ORD-20260912-0083</td><td>王*</td><td class="c-num">86.50</td><td><span class="sdot ok"></span>paid</td><td>apple</td><td class="c-mono">2026-09-12 10:52:00</td><td class="c-mono">2026-09-12 11:07:41</td><td class="c-mono">2026-09-12 10:52:33</td><td>已开票 INV-7712</td><td>gift</td></tr>
+          <tr><td>4</td><td class="c-mono">10084</td><td class="c-mono">ORD-20260912-0084</td><td>陈*</td><td class="c-num">459.00</td><td><span class="sdot info"></span>shipped</td><td>wechat</td><td class="c-mono">2026-09-12 10:49:00</td><td class="c-mono">2026-09-12 10:49:20</td><td class="c-mono">2026-09-12 10:49:05</td><td style="color:var(--muted)">—</td><td>—</td></tr>
+          <tr><td>5</td><td class="c-mono">10085</td><td class="c-mono">ORD-20260912-0085</td><td>张*</td><td class="c-num">199.00</td><td><span class="sdot ok"></span>paid</td><td>alipay</td><td class="c-mono">2026-09-12 09:46:00</td><td class="c-mono">2026-09-12 09:46:00</td><td class="c-mono">2026-09-12 09:46:12</td><td style="color:var(--muted)">—</td><td>vip</td></tr>
+          <tr><td>6</td><td class="c-mono">10086</td><td class="c-mono">ORD-20260912-0086</td><td>李*</td><td class="c-num">2399.00</td><td><span class="sdot warn"></span>pending</td><td>shop</td><td class="c-mono">2026-09-12 09:43:00</td><td class="c-mono">2026-09-12 09:43:00</td><td style="color:var(--muted)">—</td><td>人工复核</td><td>wholesale</td></tr>
+          <tr><td>7</td><td class="c-mono">10087</td><td class="c-mono">ORD-20260912-0087</td><td>王*</td><td class="c-num">299.00</td><td><span class="sdot ok"></span>paid</td><td>wechat</td><td class="c-mono">2026-09-12 09:40:00</td><td class="c-mono">2026-09-12 09:40:00</td><td class="c-mono">2026-09-12 09:40:08</td><td style="color:var(--muted)">—</td><td>—</td></tr>
+          <tr><td>8</td><td class="c-mono">10088</td><td class="c-mono">ORD-20260912-0088</td><td>陈*</td><td class="c-num">1280.00</td><td><span class="sdot info"></span>shipped</td><td>apple</td><td class="c-mono">2026-09-12 09:37:00</td><td class="c-mono">2026-09-12 09:37:00</td><td class="c-mono">2026-09-12 09:37:51</td><td>拆两单发货</td><td>—</td></tr>
+          <tr><td>9</td><td class="c-mono">10089</td><td class="c-mono">ORD-20260912-0089</td><td>张*</td><td class="c-num">86.50</td><td><span class="sdot ok"></span>paid</td><td>alipay</td><td class="c-mono">2026-09-12 08:34:00</td><td class="c-mono">2026-09-12 08:34:00</td><td class="c-mono">2026-09-12 08:34:19</td><td style="color:var(--muted)">—</td><td>—</td></tr>
+          <tr><td>10</td><td class="c-mono">10090</td><td class="c-mono">ORD-20260912-0090</td><td>李*</td><td class="c-num">459.00</td><td><span class="sdot ok"></span>paid</td><td>wechat</td><td class="c-mono">2026-09-12 08:31:00</td><td class="c-mono">2026-09-12 08:31:00</td><td class="c-mono">2026-09-12 08:31:44</td><td style="color:var(--muted)">—</td><td>vip</td></tr>
+          <tr><td>11</td><td class="c-mono">10091</td><td class="c-mono">ORD-20260912-0091</td><td>王*</td><td class="c-num">199.00</td><td><span class="sdot err"></span>refunded</td><td>shop</td><td class="c-mono">2026-09-12 08:28:00</td><td class="c-mono">2026-09-12 12:03:07</td><td class="c-mono">2026-09-12 08:28:30</td><td>退款原因：重复下单</td><td>refund</td></tr>
+          <tr><td>12</td><td class="c-mono">10092</td><td class="c-mono">ORD-20260912-0092</td><td>陈*</td><td class="c-num">2399.00</td><td><span class="sdot ok"></span>paid</td><td>apple</td><td class="c-mono">2026-09-12 08:25:00</td><td class="c-mono">2026-09-12 08:25:00</td><td class="c-mono">2026-09-12 08:25:58</td><td style="color:var(--muted)">—</td><td>wholesale</td></tr>
+          <tr><td>13</td><td class="c-mono">10093</td><td class="c-mono">ORD-20260912-0093</td><td>赵*</td><td class="c-num">88.00</td><td><span class="sdot ok"></span>paid</td><td>alipay</td><td class="c-mono">2026-09-12 08:21:00</td><td class="c-mono">2026-09-12 08:21:00</td><td class="c-mono">2026-09-12 08:21:11</td><td style="color:var(--muted)">—</td><td>—</td></tr>
+          <tr><td>14</td><td class="c-mono">10094</td><td class="c-mono">ORD-20260912-0094</td><td>周*</td><td class="c-num">1299.00</td><td><span class="sdot info"></span>shipped</td><td>wechat</td><td class="c-mono">2026-09-12 08:18:00</td><td class="c-mono">2026-09-12 08:18:00</td><td class="c-mono">2026-09-12 08:18:37</td><td>客户要求周末送达</td><td>—</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="fade-r"></div>
+    <button class="scroll-hint" type="button" title="向右滚动查看更多列"><svg class="ic"><use href="#i-chev-r"/></svg></button>
+  </div>
+
+  <div class="rstate" data-show="empty">
+    <div class="statebox tone-muted">
+      <svg class="st-ic"><use href="#i-table"/></svg>
+      <div class="st-body">
+        <p class="st-title">查询成功，返回 0 行</p>
+        <p class="st-meta">orders 在 2026-09-01 之后没有 paid / shipped 记录；结果集为空，网格不渲染表头以外的内容。</p>
+        <div class="st-acts">
+          <button class="ctl" type="button">放宽日期到 30 天</button>
+          <button class="ctl ghost" type="button"><svg class="ic"><use href="#i-copy"/></svg>复制 SQL</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="rstate" data-show="error">
+    <div class="statebox tone-error">
+      <svg class="st-ic"><use href="#i-alert"/></svg>
+      <div class="st-body">
+        <p class="st-title">失败：表 orders 在这次连接里不存在</p>
+        <p class="st-meta">连接「电商开发库」· MySQL 8.0 · 09:41:12 · 未产生结果集</p>
+        <div class="st-acts">
+          <span class="codeslot">SQLSTATE 42P01</span>
+          <button class="ctl" type="button"><svg class="ic"><use href="#i-refresh"/></svg>重试</button>
+          <button class="ctl ghost" type="button"><svg class="ic"><use href="#i-copy"/></svg>复制诊断</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="rstate" data-show="denied">
+    <div class="statebox tone-warn">
+      <svg class="st-ic"><use href="#i-shield"/></svg>
+      <div class="st-body">
+        <p class="st-title">无权限：该连接只允许查询，结果不可导出</p>
+        <p class="st-meta">角色 viewer · 库 commerce_dev · 导出、复制与列宽调整按钮已隐藏，查询本身可用。</p>
+        <div class="st-acts">
+          <span class="codeslot">403 · view_only</span>
+          <button class="ctl ghost" type="button"><svg class="ic"><use href="#i-copy"/></svg>复制连接标识</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="rfoot">
+    <span data-show="normal">第 <span class="mono">1</span>–<span class="mono">50</span> 行 · 共 <span class="mono">1284</span> 行</span>
+    <span data-show="empty">共 <span class="mono">0</span> 行 · <span class="mono">120 ms</span></span>
+    <span data-show="error">执行失败 · <span class="mono">42P01</span></span>
+    <span data-show="denied">只读结果 · 不可导出</span>
+    <span class="sep hide420" data-show="normal">|</span>
+    <span class="hide420" data-show="normal">选中行 <span class="mono sel-count">id 10083</span></span>
+    <span class="hide420" data-show="normal">列宽 184 · 112 · 168</span>
+    <span class="grow"></span>
+    <span class="hide420" data-hide="empty error denied">每页
+      <button class="txb mono" type="button">50<svg class="ic" style="width:10px;height:10px"><use href="#i-chev"/></svg></button>
+    </span>
+    <div class="pager" data-hide="empty error denied">
+      <button class="pg" type="button" title="上一页"><svg class="ic" style="transform:rotate(90deg)"><use href="#i-chev"/></svg></button>
+      <button class="pg is-on" type="button">1</button>
+      <button class="pg" type="button">2</button>
+      <button class="pg" type="button">3</button>
+      <button class="pg" type="button">…</button>
+      <button class="pg" type="button">26</button>
+      <button class="pg" type="button" title="下一页"><svg class="ic" style="transform:rotate(-90deg)"><use href="#i-chev"/></svg></button>
+    </div>
+  </div>
+
+  <footer class="sbar">
+    <span class="sb-seg ok" data-show="normal"><span class="dot"></span>已连接 · commerce_dev / SIT</span>
+    <span class="sb-seg ok" data-show="empty"><span class="dot"></span>已连接 · commerce_dev / SIT</span>
+    <span class="sb-seg err" data-show="error"><span class="dot"></span>失败：42P01 · commerce_dev / SIT</span>
+    <span class="sb-seg warn" data-show="denied"><span class="dot warn"></span>只读 · commerce_dev / SIT</span>
+    <span class="sb-seg dim hide420">commerce_dev.orders · 查询 1</span>
+    <span class="grow"></span>
+    <span class="sb-seg dim hide420">12 列 · 已冻结 #</span>
+    <span class="sb-seg dim">UTF-8</span>
+  </footer>
+</main>
+
+<div class="pvlegend">
+  <span class="lg-name">dsh-database · 查询结果网格</span>
+  <span class="lg-sep">/</span>
+  <span>宽档 <b data-live="w">1280</b></span>
+  <span class="lg-sep">/</span>
+  <span>主题 <b data-live="theme">浅色</b></span>
+  <span class="lg-sep">/</span>
+  <span>状态 <b data-live="state">正常</b></span>
+  <span class="lg-sep">/</span>
+  <span>17-P7 §4：header=30 · row=27 · tab-result=24 · nav=56 · status-row=28 · control=28 · icon=24 · 页标题 16 · radius 16（overlay-full）</span>
+</div>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var labels = { theme: { light: '浅色', dark: '深色' }, w: { '1280': '1280', '420': '420' }, state: { normal: '正常', empty: '空', error: '错误', denied: '无权限' } };
+  function applyState(state) {
+    document.querySelectorAll('[data-show],[data-hide]').forEach(function (el) {
+      var show = (el.dataset.show || '').trim();
+      var hide = (el.dataset.hide || '').trim();
+      var visible = true;
+      if (show) visible = show.split(/\s+/).indexOf(state) >= 0;
+      if (visible && hide) visible = hide.split(/\s+/).indexOf(state) < 0;
+      el.hidden = !visible;
+    });
+  }
+  function syncLabels() {
+    document.querySelectorAll('[data-live]').forEach(function (el) {
+      var key = el.dataset.live;
+      el.textContent = labels[key][root.dataset[key]] || root.dataset[key];
+    });
+  }
+  document.querySelectorAll('.pvset button').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var key = btn.dataset.set;
+      root.dataset[key] = btn.dataset.val;
+      btn.parentElement.querySelectorAll('button').forEach(function (sib) { sib.classList.toggle('on', sib === btn); });
+      if (key === 'state') applyState(btn.dataset.val);
+      syncLabels();
+    });
+  });
+  applyState(root.dataset.state);
+  syncLabels();
+})();
+</script>
+</body>
+</html>

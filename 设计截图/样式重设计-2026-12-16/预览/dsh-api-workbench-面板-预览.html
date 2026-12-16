@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-w="1280" data-state="normal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsh-api-workbench 面板 · 设计预览</title>
+<style>
+/* 预览工具条（宿主外壳，不属于产品样式） */
+:root{ --pv-bg:#EFF1F4; --pv-fg:#1B1F26; --pv-surf:#FFFFFF; --pv-line:#D9DEE5; --pv-mute:#5F6975; }
+html[data-theme="dark"]{ --pv-bg:#0B0C0E; --pv-fg:#EDEFF2; --pv-surf:#17181B; --pv-line:#2B2E34; --pv-mute:#9AA2AC; }
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--pv-bg); color:var(--pv-fg); padding:64px 24px 28px;
+  display:flex; flex-direction:column; align-items:center; gap:14px;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Helvetica Neue",Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+[hidden]{display:none !important}
+.pvbar{position:fixed; top:0; left:0; right:0; z-index:60; height:48px; display:flex; align-items:center; gap:14px;
+  padding:0 16px; background:var(--pv-surf); border-bottom:1px solid var(--pv-line)}
+.pvbar .pv-title{font-size:12px; color:var(--pv-mute); white-space:nowrap}
+.pvbar .pv-title b{color:var(--pv-fg); font-weight:600}
+.pvset{display:flex; align-items:center; gap:3px; flex:none; white-space:nowrap}
+.pvset>i{white-space:nowrap; font-style:normal; font-size:11px; color:var(--pv-mute); margin-right:4px}
+.pvset button{height:26px; padding:0 10px; border:1px solid var(--pv-line); border-radius:8px; background:transparent;
+  color:var(--pv-fg); font:inherit; font-size:12px; cursor:pointer; font-variant-numeric:tabular-nums}
+.pvset button:hover{border-color:var(--pv-mute)}
+.pvset button.on{background:var(--pv-fg); border-color:var(--pv-fg); color:var(--pv-surf)}
+.pvbar .pv-right{margin-left:auto; font-size:11px; color:var(--pv-mute)}
+.pvdemo{display:inline-flex; align-items:center; height:20px; padding:0 6px; border:1px dashed var(--pv-line); border-radius:4px; font-size:11px}
+.pvlegend{width:min(1280px,100%); display:flex; gap:10px; flex-wrap:wrap; align-items:baseline;
+  font-size:11.5px; line-height:16px; color:var(--pv-mute); font-variant-numeric:tabular-nums}
+.pvlegend b{font-weight:600; color:var(--pv-fg)}
+.pvlegend .lg-name{font-size:12px; font-weight:600; color:var(--pv-fg)}
+.pvlegend .lg-sep{color:var(--pv-line)}
+
+/* ── api-workbench token 层：直引宿主 alias，无变量前缀 ─────────────────
+   bg-base #FFFFFF/#151517 · border-l2 rgba(0,0,0,.10)/rgba(255,255,255,.12)
+   label-primary #0F1115/#F9FAFB · label-secondary #61666B/#CFD3D6
+   border-selected #ADB2B8 · interactive-bg-active rgba(38,49,72,.10)/rgba(255,255,255,.14)
+   state-error #EC1313/#F25A5A · state-warn #F59E0B · state-success #22C55E · link #4176E6/#7AAAFF
+   几何：control 28 · indicator 26 · icon 24 · tab-strip 38 · row-record 24 · status-row 28 · radius 4/8/12
+   ─────────────────────────────────────────────────────────────────── */
+.api{
+  --panel:#FFFFFF; --layer2:#FFFFFF; --border:rgba(0,0,0,.10); --border1:rgba(0,0,0,.04); --border3:rgba(0,0,0,.12);
+  --sel:#ADB2B8; --active-bg:rgba(38,49,72,.10); --hover-bg:rgba(38,49,72,.06);
+  --text:#0F1115; --muted:#61666B; --tert:#81858C;
+  --err:#EC1313; --warn:#F59E0B; --ok:#22C55E; --link:#4176E6;
+  --r-ctl:8px; --r-inline:4px; --r-panel:12px;
+  --h-ctl:28px; --h-inline:26px; --h-icon:24px; --tab:38px; --rec:24px; --sb:28px;
+  --f-ui:13px; --f-meta:12px;
+  --mix:6%;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Helvetica Neue",Arial,sans-serif;
+  --mono:"SF Mono","JetBrains Mono","Fira Code",Consolas,"Liberation Mono",Menlo,"PingFang SC","Microsoft YaHei";
+  width:min(1280px,100%); height:520px; overflow:hidden; display:flex; flex-direction:column;
+  background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:12px;
+  box-shadow:0 1px 2px rgba(15,23,42,.06), 0 22px 48px -30px rgba(15,23,42,.5);
+  font:var(--f-ui)/20px var(--sans);
+}
+html[data-theme="dark"] .api{
+  --panel:#151517; --layer2:#2C2C2E; --border:rgba(255,255,255,.12); --border1:rgba(255,255,255,.06); --border3:rgba(255,255,255,.16);
+  --sel:#ADB2B8; --active-bg:rgba(255,255,255,.14); --hover-bg:rgba(255,255,255,.08);
+  --text:#F9FAFB; --muted:#CFD3D6; --tert:#ADB2B8;
+  --err:#F25A5A; --warn:#F59E0B; --ok:#22C55E; --link:#7AAAFF;
+  --mix:10%;
+  box-shadow:0 1px 2px rgba(0,0,0,.5), 0 26px 56px -30px rgba(0,0,0,.9);
+}
+.api :where(button){display:inline-flex; align-items:center; justify-content:center; gap:6px; border:0;
+  background:transparent; color:inherit; font:inherit; cursor:pointer; white-space:nowrap; padding:0; border-radius:var(--r-ctl)}
+.api :where(button):focus-visible{outline:2px solid var(--link); outline-offset:1px}
+.api p{margin:0}
+.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
+.ic.sm{width:13px;height:13px}
+.grow{flex:1;min-width:0}
+.mono{font-family:var(--mono); font-variant-numeric:tabular-nums}
+.dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--muted)}
+.dot.ok{background:var(--ok)} .dot.err{background:var(--err)} .dot.warn{background:var(--warn)}
+
+.ctl{height:var(--h-ctl); padding:0 10px; border:1px solid var(--border); border-radius:var(--r-ctl);
+  font-size:var(--f-ui); background:var(--panel)}
+.ctl:hover{border-color:var(--border3); background:var(--hover-bg)}
+.txb{height:var(--h-inline); padding:0 8px; border-radius:var(--r-inline); font-size:var(--f-ui); color:var(--text)}
+.txb:hover{background:var(--hover-bg)}
+.ibtn{width:var(--h-icon); height:var(--h-icon); border-radius:var(--r-inline); color:var(--muted)}
+.ibtn:hover{background:var(--hover-bg); color:var(--text)}
+.chip{height:18px; padding:0 5px; display:inline-flex; align-items:center; gap:4px; border-radius:var(--r-inline);
+  border:1px solid var(--border); font-size:var(--f-meta); color:var(--text); background:transparent; white-space:nowrap; flex:none}
+.chip.src[data-k="human"]{border-color:var(--border3)}
+.chip.src[data-k="ai"]{border-color:var(--link)}
+.chip.tone-ok{border-color:var(--ok)} .chip.tone-err{border-color:var(--err)} .chip.tone-warn{border-color:var(--warn)}
+.chip.tone-mute{border-color:var(--border)}
+
+/* 顶部状态条 · status-row 28 */
+.api-status{height:var(--sb); flex:none; display:flex; align-items:center; gap:8px; padding:0 12px;
+  border-bottom:1px solid var(--border); background:var(--panel)}
+.concl{display:flex; align-items:center; gap:7px; min-width:0; flex:1;
+  font-size:var(--f-ui); color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.concl .ic{color:var(--muted)}
+.concl .cnt{font-size:var(--f-meta); color:var(--muted); font-family:var(--mono)}
+.urlbox{height:var(--h-inline); width:190px; flex:none; display:inline-flex; align-items:center; gap:6px;
+  padding:0 8px; border:1px solid var(--border); border-radius:var(--r-inline);
+  font-family:var(--mono); font-size:var(--f-meta); color:var(--text); background:var(--layer2); overflow:hidden}
+.urlbox span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.urlbox .ic{color:var(--muted)}
+
+/* 文字页签 · 38 */
+.api-tabs{height:var(--tab); flex:none; display:flex; align-items:stretch; gap:2px; padding:0 12px;
+  border-bottom:1px solid var(--border); background:var(--panel)}
+.api-tab{height:var(--tab); padding:0 12px; border-radius:0; border-bottom:2px solid transparent;
+  font-size:var(--f-ui); color:var(--muted); display:inline-flex; align-items:center}
+.api-tab:hover{color:var(--text); background:var(--hover-bg)}
+.api-tab.is-on{color:var(--text); font-weight:600; border-bottom-color:var(--sel)}
+
+/* 列表容器 */
+.api-body{flex:1; min-height:0; display:flex; flex-direction:column; background:var(--panel)}
+.list-head{height:var(--sb); flex:none; display:flex; align-items:center; gap:8px; padding:0 12px;
+  border-bottom:1px solid var(--border1); font-size:var(--f-meta); color:var(--muted)}
+.list-head .ttl{font-size:var(--f-ui); color:var(--text); font-weight:600}
+.filters{display:flex; align-items:center; gap:4px; margin-left:auto}
+.fchip{height:var(--h-inline); padding:0 8px; border-radius:var(--r-inline); font-size:var(--f-meta); color:var(--muted)}
+.fchip:hover{background:var(--hover-bg)}
+.fchip.is-on{background:var(--active-bg); color:var(--text); font-weight:600}
+.list{flex:1; min-height:0; overflow:auto; scrollbar-width:thin; scrollbar-color:var(--border3) transparent}
+.rec{height:var(--rec); display:grid; align-items:center; gap:8px; padding:0 12px;
+  grid-template-columns:60px 34px 44px 86px minmax(0,1fr) 58px 46px 14px;
+  font-size:var(--f-meta); color:var(--text); border-bottom:1px solid var(--border1)}
+.rec:hover{background:var(--hover-bg)}
+.rec .t{color:var(--muted); font-family:var(--mono); white-space:nowrap}
+.rec .m{font-family:var(--mono); font-weight:600; letter-spacing:.02em}
+.rec .u{font-family:var(--mono); color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.rec .d{font-family:var(--mono); color:var(--muted); text-align:right}
+.rec .v{font-family:var(--mono); color:var(--muted); text-align:right}
+.rec .caret{color:var(--tert); display:grid; place-items:center}
+.rec .chip{justify-self:start}
+.rec.is-open{background:var(--active-bg)}
+.list-end{height:var(--sb); display:flex; align-items:center; justify-content:center; gap:6px;
+  font-size:var(--f-meta); color:var(--muted)}
+
+/* 错误块：结论 + 状态码位 + 出口 */
+.errblock{margin:0 12px 8px; padding:12px; display:flex; gap:10px; border-radius:var(--r-panel);
+  border:1px solid color-mix(in srgb, var(--err) 34%, var(--border));
+  background:color-mix(in srgb, var(--err) var(--mix), var(--panel))}
+.errblock .st-ic{width:18px; height:18px; color:var(--err); margin-top:1px}
+.errblock .st-body{min-width:0; display:flex; flex-direction:column; gap:4px}
+.st-title{font-size:var(--f-ui); font-weight:600; color:var(--text)}
+.st-meta{font-size:var(--f-meta); color:var(--muted); line-height:18px; overflow-wrap:anywhere}
+.st-acts{display:flex; align-items:center; gap:8px; margin-top:6px; flex-wrap:wrap}
+.codeslot{height:var(--h-inline); padding:0 8px; display:inline-flex; align-items:center; gap:6px; border-radius:var(--r-inline);
+  border:1px solid color-mix(in srgb, var(--err) 45%, var(--border)); background:var(--panel);
+  font-family:var(--mono); font-size:var(--f-meta); color:var(--text)}
+
+/* 空 / 无权限容器（独立 class，不复用错误块） */
+.midstate{flex:1; min-height:0; display:flex; align-items:center; justify-content:center; padding:24px}
+.statecard{max-width:520px; width:100%; display:flex; gap:12px; padding:16px; border-radius:var(--r-panel);
+  border:1px solid var(--border); background:var(--layer2)}
+.statecard .st-ic{width:20px; height:20px; margin-top:1px}
+.statecard.tone-warn{border-color:color-mix(in srgb, var(--warn) 38%, var(--border));
+  background:color-mix(in srgb, var(--warn) 7%, var(--panel))}
+.statecard.tone-warn .st-ic{color:var(--warn)}
+.statecard.tone-mute .st-ic{color:var(--muted)}
+.statecard .st-body{min-width:0; display:flex; flex-direction:column; gap:4px}
+.statecard .codeslot{border-color:var(--border3)}
+
+/* 底部 · 28 */
+.api-foot{height:var(--sb); flex:none; display:flex; align-items:center; gap:10px; padding:0 12px;
+  border-top:1px solid var(--border); font-size:var(--f-meta); color:var(--muted); background:var(--panel)}
+.api-foot .sep{color:var(--border3)}
+
+/* 420 窄档：先折次要计数，再窄化地址框，最后只留结论句 */
+html[data-w="420"] .api{width:420px}
+html[data-w="420"] .hide420{display:none !important}
+html[data-w="420"] .concl{font-size:var(--f-meta)}
+html[data-w="420"] .urlbox{display:none}
+html[data-w="420"] .rec{grid-template-columns:58px 28px 36px 68px minmax(0,1fr) 12px; gap:6px; padding:0 10px}
+html[data-w="420"] .api-tabs{height:38px}
+html[data-w="420"] .errblock{margin:0 10px 8px}
+html[data-w="420"] .api-status{padding:0 10px; gap:6px}
+html[data-w="420"] .midstate{padding:12px}
+</style>
+</head>
+<body>
+
+<div class="pvbar" role="group" aria-label="预览开关">
+  <span class="pv-title"><b>样式重设计</b> · 2026-12-16 · 17-P7 定稿</span>
+  <div class="pvset"><i>主题</i>
+    <button type="button" data-set="theme" data-val="light" class="on">浅色</button>
+    <button type="button" data-set="theme" data-val="dark">深色</button>
+  </div>
+  <div class="pvset"><i>宽度</i>
+    <button type="button" data-set="w" data-val="1280" class="on">1280</button>
+    <button type="button" data-set="w" data-val="420">420</button>
+  </div>
+  <div class="pvset"><i>状态</i>
+    <button type="button" data-set="state" data-val="normal" class="on">正常</button>
+    <button type="button" data-set="state" data-val="empty">空</button>
+    <button type="button" data-set="state" data-val="error">错误</button>
+    <button type="button" data-set="state" data-val="denied">无权限</button>
+  </div>
+  <div class="pv-right"><span class="pvdemo">静态稿 · 无外链</span></div>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-chev" viewBox="0 0 16 16"><path d="M4 6.4 8 10.4 12 6.4"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 16 16"><path d="M6.4 4 10.4 8 6.4 12"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="M4.6 4.6l6.8 6.8M11.4 4.6l-6.8 6.8"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.46-3.54M13 3.2V6.2H10"/></symbol>
+  <symbol id="i-link" viewBox="0 0 16 16"><path d="M6.4 9.6 9.6 6.4M6.9 4.4l1.3-1.3a2.7 2.7 0 0 1 3.8 3.8l-1.3 1.3M9.1 11.6l-1.3 1.3a2.7 2.7 0 0 1-3.8-3.8l1.3-1.3"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.6" y="5.6" width="7.4" height="7.4" rx="1.2"/><path d="M10.4 3.4H4.2a1 1 0 0 0-1 1v6"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 16 16"><path d="M8 2.8 13.6 12.9H2.4Z"/><path d="M8 6.4v3.1M8 11.2v.2"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 2.4 12.6 4v4.1c0 2.9-2 4.6-4.6 5.3-2.6-.7-4.6-2.4-4.6-5.3V4Z"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 16 16"><path d="M2.6 8.6h3l1 1.8h2.8l1-1.8h3"/><path d="M3.4 4.2h9.2l1 4.4v3.2H2.4V8.6Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.4"/><path d="M8 5v3.2l2.1 1.3"/></symbol>
+</svg>
+
+<main class="api">
+  <!-- 顶部状态条：结论句优先，地址框窄化摘要 -->
+  <div class="api-status">
+    <p class="concl" role="status" aria-live="polite" data-show="normal">
+      <span class="dot ok"></span>已连接页面 · 2 个实例 · 集合 rev <span class="cnt">41</span>
+    </p>
+    <p class="concl" role="status" data-show="empty">
+      <span class="dot ok"></span>已连接页面 · 还没有执行记录
+    </p>
+    <p class="concl" role="status" data-show="error">
+      <span class="dot err"></span>失败：上一次执行在 transport 层中断
+    </p>
+    <p class="concl" role="status" data-show="denied">
+      <span class="dot warn"></span>无权限：读取执行记录的授权被拒绝
+    </p>
+    <span class="urlbox" title="Hoppscotch 页面地址（http://127.0.0.1:41235/sync）">
+      <svg class="ic sm"><use href="#i-link"/></svg><span>127.0.0.1:41235</span>
+    </span>
+    <button class="ctl hide420" type="button" data-hide="denied">保存</button>
+    <button class="ibtn" type="button" title="刷新页面与配置" data-hide="denied"><svg class="ic"><use href="#i-refresh"/></svg></button>
+    <span class="chip mono hide420" data-hide="denied" title="AI 经工具执行的记录数">AI 执行 · 3</span>
+  </div>
+
+  <!-- 两个文字页签 -->
+  <div class="api-tabs" role="tablist" aria-label="API 面板视图">
+    <button class="api-tab" type="button" role="tab" aria-selected="false">工作台</button>
+    <button class="api-tab is-on" type="button" role="tab" aria-selected="true">执行记录</button>
+  </div>
+
+  <div class="api-body">
+    <!-- 列表头（status-row 28） -->
+    <div class="list-head" data-hide="denied empty">
+      <span class="ttl">执行记录</span>
+      <span><span class="mono">12</span> 条<span class="hide420"> · 最近 <span class="mono">30</span> 条上限</span></span>
+      <div class="filters">
+        <button class="fchip is-on" type="button">全部</button>
+        <button class="fchip" type="button">人</button>
+        <button class="fchip" type="button">AI</button>
+      </div>
+    </div>
+
+    <!-- 记录列表：row-record 24 -->
+    <div class="list" data-hide="empty denied">
+      <div class="rec" data-hide="error">
+        <span class="t">10:58:02</span>
+        <span class="chip src" data-k="human">人</span>
+        <span class="m">GET</span>
+        <span class="chip tone-ok">200</span>
+        <span class="u" title="/v1/orders?limit=20&amp;status=paid&amp;created_from=2026-09-01">/v1/orders?limit=20&amp;status=paid&amp;created_from=2026-09-01</span>
+        <span class="d hide420">128 ms</span>
+        <span class="chip tone-mute hide420">通过</span>
+        <span class="caret"><svg class="ic sm"><use href="#i-chev-r"/></svg></span>
+      </div>
+      <div class="rec" data-hide="error">
+        <span class="t">10:57:41</span>
+        <span class="chip src" data-k="ai">AI</span>
+        <span class="m">POST</span>
+        <span class="chip tone-ok">201</span>
+        <span class="u" title="/v1/orders">/v1/orders</span>
+        <span class="d hide420">214 ms</span>
+        <span class="chip tone-mute hide420">通过</span>
+        <span class="caret"><svg class="ic sm"><use href="#i-chev-r"/></svg></span>
+      </div>
+
+      <div class="rec is-open" data-show="error">
+        <span class="t">10:41:12</span>
+        <span class="chip src" data-k="human">人</span>
+        <span class="m">GET</span>
+        <span class="chip tone-err">失败：502</span>
+        <span class="u" title="/v1/orders?limit=20&amp;status=paid&amp;created_from=2026-09-01">/v1/orders?limit=20&amp;status=paid&amp;created_from=2026-09-01</span>
+        <span class="d hide420">3.2 s</span>
+        <span class="chip tone-err hide420">失败</span>
+        <span class="caret"><svg class="ic sm" style="transform:rotate(90deg)"><use href="#i-chev"/></svg></span>
+      </div>
+
+      <!-- 错误块：状态码位 + 复制诊断 + 「失败：」前缀 -->
+      <div class="errblock" data-show="error">
+        <svg class="st-ic"><use href="#i-alert"/></svg>
+        <div class="st-body">
+          <p class="st-title">失败：网关返回 502，上游连接被重置</p>
+          <p class="st-meta">GET /v1/orders · 10:41:12 · transport 层 · 已重试 0 次 · 响应体未写入</p>
+          <div class="st-acts">
+            <span class="codeslot">HTTP 502 · ECONNRESET</span>
+            <button class="ctl" type="button"><svg class="ic"><use href="#i-refresh"/></svg>重试</button>
+            <button class="ctl" type="button"><svg class="ic"><use href="#i-copy"/></svg>复制诊断</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="rec">
+        <span class="t">10:38:47</span>
+        <span class="chip src" data-k="ai">AI</span>
+        <span class="m">PATCH</span>
+        <span class="chip tone-ok">204</span>
+        <span class="u" title="/v1/orders/10083">/v1/orders/10083</span>
+        <span class="d hide420">132 ms</span>
+        <span class="chip tone-mute hide420">通过</span>
+        <span class="caret"><svg class="ic sm"><use href="#i-chev-r"/></svg></span>
+      </div>
+      <div class="rec">
+        <span class="t">10:36:20</span>
+        <span class="chip src" data-k="human">人</span>
+        <span class="m">GET</span>
+        <span class="chip tone-ok">200</span>
+        <span class="u" title="/v1/orders/10083">/v1/orders/10083</span>
+        <span class="d hide420">96 ms</span>
+        <span class="chip tone-mute hide420">通过</span>
+        <span class="caret"><svg class="ic sm"><use href="#i-chev-r"/></svg></span>
+      </div>
+      <div class="rec">
+        <span class="t">10:35:04</span>
+        <span class="chip src" data-k="ai">AI</span>
+        <span class="m">GET</span>
+        <span class="chip tone-err">失败：404</span>
+        <span class="u" title="/v1/orders/10077">/v1/orders/10077</span>
+        <span class="d hide420">88 ms</span>
+        <span class="chip tone-err hide420">失败</span>
+        <span class="caret"><svg class="ic sm"><use href="#i-chev-r"/></svg></span>
+      </div>
+      <div class="rec">
+        <span class="t">10:32:51</span>
+        <span class="chip src" data-k="human">人</span>
+        <span class="m">PATCH</span>
+        <span class="chip tone-ok">204</span>
+        <span class="u" title="/v1/orders/10083">/v1/orders/10083</span>
+        <span class="d hide420">132 ms</span>
+        <span class="chip tone-mute hide420">通过</span>
+        <span class="caret"><svg class="ic sm"><use href="#i-chev-r"/></svg></span>
+      </div>
+      <div class="rec">
+        <span class="t">10:30:18</span>
+        <span class="chip src" data-k="ai">AI</span>
+        <span class="m">GET</span>
+        <span class="chip tone-ok">200</span>
+        <span class="u" title="/v1/customers?page=2&amp;size=50">/v1/customers?page=2&amp;size=50</span>
+        <span class="d hide420">176 ms</span>
+        <span class="chip tone-mute hide420">通过</span>
+        <span class="caret"><svg class="ic sm"><use href="#i-chev-r"/></svg></span>
+      </div>
+      <div class="rec">
+        <span class="t">10:28:03</span>
+        <span class="chip src" data-k="human">人</span>
+        <span class="m">DELETE</span>
+        <span class="chip tone-warn">失败：409</span>
+        <span class="u" title="/v1/orders/10051">/v1/orders/10051</span>
+        <span class="d hide420">104 ms</span>
+        <span class="chip tone-err hide420">失败</span>
+        <span class="caret"><svg class="ic sm"><use href="#i-chev-r"/></svg></span>
+      </div>
+      <div class="rec">
+        <span class="t">10:24:39</span>
+        <span class="chip src" data-k="ai">AI</span>
+        <span class="m">GET</span>
+        <span class="chip tone-ok">200</span>
+        <span class="u" title="/v1/orders?status=refunded&amp;limit=20">/v1/orders?status=refunded&amp;limit=20</span>
+        <span class="d hide420">1.4 s</span>
+        <span class="chip tone-mute hide420">通过</span>
+        <span class="caret"><svg class="ic sm"><use href="#i-chev-r"/></svg></span>
+      </div>
+      <div class="rec">
+        <span class="t">10:21:07</span>
+        <span class="chip src" data-k="human">人</span>
+        <span class="m">GET</span>
+        <span class="chip tone-ok">200</span>
+        <span class="u" title="/v1/health">/v1/health</span>
+        <span class="d hide420">42 ms</span>
+        <span class="chip tone-mute hide420">通过</span>
+        <span class="caret"><svg class="ic sm"><use href="#i-chev-r"/></svg></span>
+      </div>
+      <div class="rec">
+        <span class="t">10:18:44</span>
+        <span class="chip src" data-k="ai">AI</span>
+        <span class="m">POST</span>
+        <span class="chip tone-warn">202</span>
+        <span class="u" title="/v1/refunds">/v1/refunds</span>
+        <span class="d hide420">2.1 s</span>
+        <span class="chip tone-mute hide420">未知</span>
+        <span class="caret"><svg class="ic sm"><use href="#i-chev-r"/></svg></span>
+      </div>
+      <div class="rec">
+        <span class="t">10:15:12</span>
+        <span class="chip src" data-k="human">人</span>
+        <span class="m">GET</span>
+        <span class="chip tone-ok">200</span>
+        <span class="u" title="/v1/orders?limit=20&amp;status=paid">/v1/orders?limit=20&amp;status=paid</span>
+        <span class="d hide420">128 ms</span>
+        <span class="chip tone-mute hide420">通过</span>
+        <span class="caret"><svg class="ic sm"><use href="#i-chev-r"/></svg></span>
+      </div>
+      <div class="rec">
+        <span class="t">10:12:58</span>
+        <span class="chip src" data-k="ai">AI</span>
+        <span class="m">GET</span>
+        <span class="chip tone-ok">200</span>
+        <span class="u" title="/v1/orders/10081">/v1/orders/10081</span>
+        <span class="d hide420">91 ms</span>
+        <span class="chip tone-mute hide420">通过</span>
+        <span class="caret"><svg class="ic sm"><use href="#i-chev-r"/></svg></span>
+      </div>
+      <div class="rec">
+        <span class="t">10:09:33</span>
+        <span class="chip src" data-k="human">人</span>
+        <span class="m">PUT</span>
+        <span class="chip tone-ok">200</span>
+        <span class="u" title="/v1/orders/10092/note">/v1/orders/10092/note</span>
+        <span class="d hide420">118 ms</span>
+        <span class="chip tone-mute hide420">通过</span>
+        <span class="caret"><svg class="ic sm"><use href="#i-chev-r"/></svg></span>
+      </div>
+
+      <div class="list-end"><svg class="ic sm"><use href="#i-inbox"/></svg>已到最早一条 · 只保留最近 30 条</div>
+    </div>
+
+    <!-- 空态 -->
+    <div class="midstate" data-show="empty">
+      <div class="statecard tone-mute">
+        <svg class="st-ic"><use href="#i-inbox"/></svg>
+        <div class="st-body">
+          <p class="st-title">还没有执行记录</p>
+          <p class="st-meta">在工作台或 Hoppscotch 页面发起一次请求后，这里会出现来源、时间、状态码与耗时；凭证不落盘。</p>
+          <div class="st-acts">
+            <button class="ctl" type="button">打开工作台</button>
+            <button class="ctl" type="button"><svg class="ic"><use href="#i-refresh"/></svg>刷新</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 无权限 -->
+    <div class="midstate" data-show="denied">
+      <div class="statecard tone-warn">
+        <svg class="st-ic"><use href="#i-shield"/></svg>
+        <div class="st-body">
+          <p class="st-title">无权限：插件未获得读取执行记录的授权</p>
+          <p class="st-meta">需要宿主 history 只读权限；保存、刷新与筛选按钮在此状态下不渲染。</p>
+          <div class="st-acts">
+            <span class="codeslot">403 · history:read</span>
+            <button class="ctl" type="button"><svg class="ic"><use href="#i-copy"/></svg>复制诊断</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="api-foot">
+    <span class="hide420" data-show="normal">Authorization / Cookie 已脱敏 · 响应体落 results/&lt;runId&gt;.json</span>
+    <span class="hide420" data-show="empty">Authorization / Cookie 已脱敏</span>
+    <span class="hide420" data-show="error">失败：502 · 响应体未写入</span>
+    <span class="hide420" data-show="denied">无权限 · 仅可复制诊断</span>
+    <span class="grow"></span>
+    <span class="sep hide420">|</span>
+    <span class="mono">10:58:41</span>
+  </footer>
+</main>
+
+<div class="pvlegend">
+  <span class="lg-name">dsh-api-workbench · 面板</span>
+  <span class="lg-sep">/</span>
+  <span>宽档 <b data-live="w">1280</b></span>
+  <span class="lg-sep">/</span>
+  <span>主题 <b data-live="theme">浅色</b></span>
+  <span class="lg-sep">/</span>
+  <span>状态 <b data-live="state">正常</b></span>
+  <span class="lg-sep">/</span>
+  <span>17-P7 §4：control=28 · indicator=26 · icon=24 · tab-strip=38 · row-record=24 · status-row=28 · radius 4/8/12 · 字号 13/12 · 状态色只作描边</span>
+</div>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var labels = { theme: { light: '浅色', dark: '深色' }, w: { '1280': '1280', '420': '420' }, state: { normal: '正常', empty: '空', error: '错误', denied: '无权限' } };
+  function applyState(state) {
+    document.querySelectorAll('[data-show],[data-hide]').forEach(function (el) {
+      var show = (el.dataset.show || '').trim();
+      var hide = (el.dataset.hide || '').trim();
+      var visible = true;
+      if (show) visible = show.split(/\s+/).indexOf(state) >= 0;
+      if (visible && hide) visible = hide.split(/\s+/).indexOf(state) < 0;
+      el.hidden = !visible;
+    });
+  }
+  function syncLabels() {
+    document.querySelectorAll('[data-live]').forEach(function (el) {
+      var key = el.dataset.live;
+      el.textContent = labels[key][root.dataset[key]] || root.dataset[key];
+    });
+  }
+  document.querySelectorAll('.pvset button').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var key = btn.dataset.set;
+      root.dataset[key] = btn.dataset.val;
+      btn.parentElement.querySelectorAll('button').forEach(function (sib) { sib.classList.toggle('on', sib === btn); });
+      if (key === 'state') applyState(btn.dataset.val);
+      syncLabels();
+    });
+  });
+  applyState(root.dataset.state);
+  syncLabels();
+})();
+</script>
+</body>
+</html>
